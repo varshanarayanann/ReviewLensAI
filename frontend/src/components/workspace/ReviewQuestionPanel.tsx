@@ -3,6 +3,7 @@ import { ApiError, askReviewQuestion, type ReviewAnswerResponse } from '../../li
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
+import { SupportingReviews } from './SupportingReviews'
 
 const MAX_QUESTION_LENGTH = 1000
 const answerTitles = {
@@ -109,6 +110,7 @@ export function ReviewQuestionPanel({ apiBaseUrl, targetId, targetName, token, o
         {answer && <>
           <h3>{answerTitles[answer.status]}</h3>
           <p className="workspace-answer">{answer.answer}</p>
+          <SupportingReviews answer={answer} />
         </>}
       </div>
     </>

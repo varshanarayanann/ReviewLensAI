@@ -35,6 +35,7 @@ class ReplyOutcome(str, Enum):
 class LLMResponse:
     outcome: ReplyOutcome
     text: str
+    evidence_review_ids: tuple[UUID, ...] = ()
 
 
 class LLMUnavailableError(Exception):

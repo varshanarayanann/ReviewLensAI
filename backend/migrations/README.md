@@ -30,3 +30,8 @@ the parent AnalysisTarget, and RLS without public policies. New rows default to
 Migration `0007_add_review_date.sql` adds nullable `reviews.review_date` as a
 PostgreSQL `DATE`. Existing reviews have a null publication date. Apply it before
 deploying the backend that reads and writes review dates.
+
+Migration `0008_add_question_evidence_review_ids.sql` adds an ordered JSONB list
+of supporting review IDs to each question exchange. Existing exchanges get an
+empty list. Apply it after `0007` and before deploying the S3-013 backend. Review
+text and metadata are read from the authorized reviews when displaying evidence.

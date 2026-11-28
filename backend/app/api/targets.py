@@ -97,6 +97,7 @@ def copy_target(
         reviews = db.scalars(
             select(Review).where(Review.target_id == source.id).order_by(Review.id)
         ).all()
+        review_ids: dict[str, str] = {}
         if reviews:
             run = IngestionRun(
                 target_id=copy.id,
@@ -107,8 +108,11 @@ def copy_target(
             db.add(run)
             db.flush()
             for review in reviews:
+                new_id = uuid4()
+                review_ids[str(review.id)] = str(new_id)
                 db.add(
                     Review(
+                        id=new_id,
                         target_id=copy.id,
                         run_id=run.id,
                         review_text=review.review_text,
@@ -129,6 +133,11 @@ def copy_target(
                     answer=exchange.answer,
                     status=exchange.status,
                     review_count=exchange.review_count,
+                    evidence_review_ids=[
+                        review_ids[review_id]
+                        for review_id in exchange.evidence_review_ids
+                        if review_id in review_ids
+                    ],
                     created_at=exchange.created_at,
                 )
             )

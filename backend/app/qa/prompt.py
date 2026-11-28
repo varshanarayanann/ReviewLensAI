@@ -30,6 +30,13 @@ def build_system_prompt(target: AnalysisTarget) -> str:
         "beyond this target and its supplied reviews.\n"
         "- Base every statement on the supplied reviews. Do not use outside "
         "knowledge.\n"
+        "- Select review IDs whose contents directly support specific points in "
+        "your answer. Prefer two to five distinct, representative reviews when "
+        "available. Use fewer if only a few support the answer, and never pad "
+        "with unrelated reviews. Use rating-only records only to support claims "
+        "about ratings. The app displays original review text, ratings, and "
+        "available metadata. Paraphrase in your answer and do not supply quotes, "
+        "reviewer details, or IDs in the answer text.\n"
         "- If the reviews do not contain enough evidence, say so instead of "
         "guessing. Distinguish information supported by the reviews from "
         "information absent from them. Absence of a mention is not evidence "
@@ -50,7 +57,10 @@ def build_system_prompt(target: AnalysisTarget) -> str:
         '"out_of_scope".\n'
         "\n"
         "Reply with only a JSON object: "
-        '{"outcome": "<outcome>", "answer": "<text shown to the user>"}. '
+        '{"outcome": "<outcome>", "answer": "<text shown to the user>", '
+        '"evidence_review_ids": ["<review_id>"]}. '
+        "Use an empty ID list for non-answered outcomes or when no individual "
+        "review directly supports an answered outcome. "
         "Use one of these outcomes:\n"
         '- "answered": the supplied reviews support the answer.\n'
         '- "insufficient_evidence": the question asks only about '

@@ -87,6 +87,7 @@ def test_absent_parking_evidence_is_reported_as_a_limitation(client, fake_llm, d
         "status": "insufficient_evidence",
         "answer": limitation,
         "review_count": 2,
+        "evidence": [],
     }
     request = fake_llm.last_request
     assert supplied_texts(request) == {"Café ☕ with great food", "Helpful service"}

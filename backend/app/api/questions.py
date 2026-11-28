@@ -13,7 +13,7 @@ from app.db import get_db
 from app.models import AnalysisTarget, QuestionExchange
 from app.qa.context import ContextTooLargeError
 from app.qa.llm import LLMClient, LLMUnavailableError
-from app.qa.service import TargetNotFoundError, answer_question
+from app.qa.service import TargetNotFoundError, answer_question, load_review_evidence
 from app.schemas.question import QuestionAnswer, QuestionExchangeRead, QuestionRequest
 
 router = APIRouter(prefix="/api/targets", dependencies=[Depends(get_current_user)])
@@ -47,17 +47,40 @@ def list_questions(
 ):
     try:
         owned(target_id, user, db)
-        return db.scalars(
+        owner_id = UUID(user.id)
+        exchanges = db.scalars(
             select(QuestionExchange)
             .join(AnalysisTarget, QuestionExchange.target_id == AnalysisTarget.id)
             .where(
                 QuestionExchange.target_id == target_id,
-                AnalysisTarget.owner_id == UUID(user.id),
+                AnalysisTarget.owner_id == owner_id,
             )
             .order_by(QuestionExchange.created_at, QuestionExchange.id)
             .limit(limit)
             .offset(offset)
         ).all()
+        sources = load_review_evidence(
+            db,
+            owner_id,
+            target_id,
+            (
+                review_id
+                for exchange in exchanges
+                for review_id in exchange.evidence_review_ids
+            ),
+        )
+        return [
+            QuestionExchangeRead.model_validate(exchange).model_copy(
+                update={
+                    "evidence": [
+                        sources[review_id]
+                        for review_id in exchange.evidence_review_ids
+                        if review_id in sources
+                    ]
+                }
+            )
+            for exchange in exchanges
+        ]
     except SQLAlchemyError as exc:
         history_unavailable(db, target_id, exc)
 

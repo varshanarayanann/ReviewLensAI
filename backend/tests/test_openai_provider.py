@@ -50,8 +50,16 @@ def make_request() -> LLMRequest:
 def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    request = make_request()
+    first, second = request.reviews
     responses = FakeResponses(
-        '{"outcome":"answered","answer":"Reviewers praise the friendly staff."}'
+        json.dumps(
+            {
+                "outcome": "answered",
+                "answer": "Reviewers praise the friendly staff.",
+                "evidence_review_ids": [str(first.review_id)],
+            }
+        )
     )
     client_options = {}
 
@@ -65,7 +73,7 @@ def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
         make_client,
     )
 
-    answer = openai_provider.OpenAIReviewLLM("test-key").complete(make_request())
+    answer = openai_provider.OpenAIReviewLLM("test-key").complete(request)
 
     assert client_options == {
         "api_key": "test-key",
@@ -83,12 +91,21 @@ def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
     assert json.loads(sent["input"].split("\n", 1)[1]) == {
         "question": "What do customers like?",
         "reviews": [
-            {"rating": 5, "text": "The staff were friendly."},
-            {"rating": 2, "text": "The wait was too long."},
+            {
+                "review_id": str(first.review_id),
+                "rating": 5,
+                "text": "The staff were friendly.",
+            },
+            {
+                "review_id": str(second.review_id),
+                "rating": 2,
+                "text": "The wait was too long.",
+            },
         ],
     }
     assert answer.outcome is ReplyOutcome.ANSWERED
     assert answer.text == "Reviewers praise the friendly staff."
+    assert answer.evidence_review_ids == (first.review_id,)
 
 
 def test_adapter_uses_configured_compatible_provider(

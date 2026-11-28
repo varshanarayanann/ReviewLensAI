@@ -149,6 +149,7 @@ def test_controlled_model_answer_is_returned_to_the_user(client, fake_llm, phone
         "status": "answered",
         "answer": "Reviewers mostly praise the battery life.",
         "review_count": 3,
+        "evidence": [],
     }
 
 
@@ -192,6 +193,7 @@ def test_target_without_reviews_does_not_call_the_model(client, fake_llm, as_use
         "status": "no_reviews",
         "answer": None,
         "review_count": 0,
+        "evidence": [],
     }
     assert fake_llm.requests == []
 

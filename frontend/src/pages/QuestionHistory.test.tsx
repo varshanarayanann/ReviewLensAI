@@ -85,6 +85,24 @@ it('replaces history for A → B → A with clearly different target questions',
   expect(screen.queryByText(service.question)).not.toBeInTheDocument()
 })
 
+it('restores source reviews alongside saved answers and handles older exchanges', async () => {
+  const evidence = [
+    { review_id: 'from-first', review_text: 'Charge lasted all weekend.', rating: 4, review_date: '2026-10-30' },
+    { review_id: 'rating-only', review_text: '', rating: 5, review_date: null },
+  ]
+  datasets.battery = [{ ...first, evidence }, second]
+  show()
+
+  const list = await historyList()
+  const sources = within(list).getByRole('list', { name: 'Supporting reviews' })
+  expect(within(sources).getByText('Charge lasted all weekend.')).toBeInTheDocument()
+  expect(within(sources).getByText('Oct 30, 2026')).toBeInTheDocument()
+  expect(within(sources).getByText(MESSAGES.ratingOnlyReview)).toBeInTheDocument()
+  expect(within(list).getByText(second.answer!)).toBeInTheDocument()
+  expect(within(list).getByText('No supporting reviews are available for this answer.')).toBeInTheDocument()
+  expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+})
+
 it.each(['resolve', 'reject'])('ignores an obsolete history request after switching (%s)', async (outcome) => {
   let complete!: (value: Response) => void
   let fail!: (reason: Error) => void

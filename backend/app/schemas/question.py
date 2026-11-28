@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from uuid import UUID
 
@@ -20,6 +20,13 @@ class AnswerStatus(str, Enum):
     NO_REVIEWS = "no_reviews"
 
 
+class ReviewEvidence(BaseModel):
+    review_id: UUID
+    review_text: str
+    rating: int
+    review_date: date | None
+
+
 class QuestionAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -27,6 +34,7 @@ class QuestionAnswer(BaseModel):
     status: AnswerStatus
     answer: str | None
     review_count: int = Field(ge=0)
+    evidence: list[ReviewEvidence] = Field(default_factory=list)
 
 
 class QuestionExchangeRead(QuestionAnswer):

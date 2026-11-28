@@ -3,6 +3,7 @@ import { ApiError, getQuestionHistory, type QuestionExchangeResponse } from '../
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
+import { SupportingReviews } from './SupportingReviews'
 
 const outcomeLabels = {
   answered: 'Answered', insufficient_evidence: 'Not enough evidence',
@@ -70,6 +71,7 @@ export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAcc
               year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
             })}</time> · <span>{outcomeLabels[row.status]}</span></p>
             <p className="workspace-answer">{row.answer ?? MESSAGES.questionHistoryNoReviews}</p>
+            <SupportingReviews answer={row} />
           </li>)}
         </ol>)}
       <div className="saved-review-pagination">

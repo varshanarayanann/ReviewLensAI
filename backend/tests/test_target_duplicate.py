@@ -103,6 +103,7 @@ def test_save_as_creates_independent_copy_with_reviews_and_qa(
     assert copy_history[0]["question"] == source_history[0]["question"]
     assert copy_history[0]["answer"] == source_history[0]["answer"]
     assert copy_history[0]["target_id"] == copy_id
+    assert copy_history[0]["evidence"] == source_history[0]["evidence"] == []
     assert (
         client.get(f"/api/targets/{target}/questions", headers=owner).json()
         == source_history

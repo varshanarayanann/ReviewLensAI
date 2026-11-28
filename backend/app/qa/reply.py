@@ -1,4 +1,5 @@
 import json
+from uuid import UUID
 
 from app.qa.llm import LLMResponse, LLMUnavailableError, ReplyOutcome
 
@@ -20,4 +21,15 @@ def parse_model_reply(raw: str) -> LLMResponse:
         raise LLMUnavailableError("Model reply did not follow the format.") from None
     if not answer:
         raise LLMUnavailableError("Model reply had an empty answer.")
-    return LLMResponse(outcome=outcome, text=answer)
+    evidence_ids: list[UUID] = []
+    raw_ids = data.get("evidence_review_ids")
+    if outcome is ReplyOutcome.ANSWERED and isinstance(raw_ids, list):
+        for value in raw_ids:
+            if isinstance(value, str):
+                try:
+                    evidence_ids.append(UUID(value))
+                except ValueError:
+                    continue
+    return LLMResponse(
+        outcome=outcome, text=answer, evidence_review_ids=tuple(evidence_ids)
+    )

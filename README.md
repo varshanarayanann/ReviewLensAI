@@ -416,7 +416,7 @@ without public policies; application access remains through FastAPI only. This
 migration is not applied automatically to an existing/shared database.
 
 The existing `POST /api/targets/{target_id}/questions` automatically saves each
-completed exchange before returning its unchanged response contract. Stored fields
+completed exchange before returning it. Stored fields
 are a stable UUID, target ID, trimmed question, answer, outcome, review count at
 answer time, and UTC creation timestamp. `answered`, `insufficient_evidence`, and
 `out_of_scope` preserve the actual returned text. A direct API request against an
@@ -429,18 +429,15 @@ request idempotency is not implemented.
 
 `GET /api/targets/{target_id}/questions?limit=50&offset=0` returns a JSON array of
 saved exchanges, oldest creation timestamp first, then UUID for stable ties.
-`limit` accepts 1–100 and `offset` is nonnegative. The response includes all stored
-fields above; an owned target with no history returns `[]`. Both endpoints derive
+`limit` accepts 1–100 and `offset` is nonnegative. The response includes the saved
+answer and its available supporting reviews. An owned target with no history
+returns `[]`. Both endpoints derive
 ownership from verified authentication; inaccessible and nonexistent targets share
 404. Creation time records completion/persistence, not the start of a model call.
 
-Answers are stored as historical results, not recomputed when reviews change.
-No review text snapshots or supporting-evidence citations are stored: the current
-model contract supplies no citations, and `review_count` is only an answer-time
-count, not a reproducible dataset snapshot. Saved history is not supplied to the
-model or mixed into another target's context. Deleting a target deletes its
-history atomically. S3-007 covers restoring history in the workspace UI; this story
-provides persistence and the retrieval API; S3-007 below adds history restoration.
+Answers are stored as historical results. `review_count` records the number of
+available reviews at answer time. Saved history stays out of model context.
+Deleting a target deletes its history atomically.
 
 ### Restore Q&A history (S3-007)
 
@@ -467,8 +464,24 @@ the rest of the workspace; 401 expires the session and 403/404 use the same
 unavailable-target state as other protected reads. Reading or retrying history
 never calls the model, and saved exchanges never become AI prompt context.
 
-No new migration is needed beyond S3-006's `0005_create_question_exchanges.sql`,
-which must be installed before this combined backend/frontend is deployed.
+### Supporting reviews in Q&A (S3-013)
+
+Apply `backend/migrations/0008_add_question_evidence_review_ids.sql` after `0007`
+and before deploying this backend. It adds an ordered list of review IDs to the
+saved exchange. Both question endpoints return `evidence` with up to five
+representative reviews for an answered question. The model selects IDs from the
+question's review context. The backend validates them against that context and
+loads the original review text, rating, and optional publication date from the
+owned target. Rating-only records can support rating claims and display with no
+written review. Other outcomes return an empty evidence list.
+
+The workspace displays the supporting reviews under the current answer and its
+saved entry. History resolves the saved IDs against the active dataset. Older
+exchanges and answers whose cited reviews are no longer available still show the
+saved answer. **Save as new analysis** remaps evidence IDs to the copied reviews.
+The saved count and supporting IDs are separate from the full dataset in **View
+saved reviews**. The app verifies source ownership and text fidelity. Evidence
+selection and whether it supports the generated prose still depend on the model.
 
 ### Clear Q&A history (S3-008)
 

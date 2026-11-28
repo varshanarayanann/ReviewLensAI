@@ -45,7 +45,8 @@ def test_completed_reply_is_durable_and_reconstructable(
     owner, target = source_targets[0]
     seed(client, owner, target)
     question, answer = "What about battery life? ☕", "Saved reply with café details."
-    fake_llm.respond_with(LLMResponse(outcome, answer))
+    review = client.get(f"/api/targets/{target}/reviews", headers=owner).json()[0]
+    fake_llm.respond_with(LLMResponse(outcome, answer, (UUID(review["id"]),)))
     started = datetime.now(UTC)
     response = ask(client, owner, target, f"  {question}  ")
     assert response.status_code == 200
@@ -62,6 +63,18 @@ def test_completed_reply_is_durable_and_reconstructable(
     assert record["status"] == outcome.value
     assert record["review_count"] == 1
     assert record["target_id"] == target
+    assert record["evidence"] == (
+        [
+            {
+                "review_id": review["id"],
+                "review_text": "Great battery life",
+                "rating": 5,
+                "review_date": None,
+            }
+        ]
+        if outcome is ReplyOutcome.ANSWERED
+        else []
+    )
     assert started <= datetime.fromisoformat(record["created_at"]) <= datetime.now(UTC)
     assert {key: record[key] for key in response.json()} == response.json()
 
@@ -75,6 +88,7 @@ def test_empty_target_saves_explicit_no_reviews_without_model(
     saved = history(client, owner, target).json()[0]
     assert saved["status"] == "no_reviews"
     assert saved["answer"] is None and saved["review_count"] == 0
+    assert saved["evidence"] == []
     assert fake_llm.requests == []
 
 

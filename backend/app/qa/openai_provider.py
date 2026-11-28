@@ -36,7 +36,11 @@ class OpenAIReviewLLM:
             {
                 "question": request.question,
                 "reviews": [
-                    {"rating": review.rating, "text": review.text}
+                    {
+                        "review_id": str(review.review_id),
+                        "rating": review.rating,
+                        "text": review.text,
+                    }
                     for review in request.reviews
                 ],
             },

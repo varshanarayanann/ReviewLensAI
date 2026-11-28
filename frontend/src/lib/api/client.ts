@@ -33,13 +33,20 @@ export interface ReviewSummaryResponse {
   average_rating: number | null
 }
 
-export interface PersistedReviewResponse {
-  id: string
-  target_id: string
-  run_id: string
+export interface ReviewContent {
   review_text: string
   rating: number
   review_date?: string | null
+}
+
+export interface PersistedReviewResponse extends ReviewContent {
+  id: string
+  target_id: string
+  run_id: string
+}
+
+export interface ReviewEvidenceResponse extends ReviewContent {
+  review_id: string
 }
 
 export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal) {
@@ -53,6 +60,7 @@ export interface ReviewAnswerResponse {
   status: 'answered' | 'insufficient_evidence' | 'out_of_scope' | 'no_reviews'
   answer: string | null
   review_count: number
+  evidence?: ReviewEvidenceResponse[]
 }
 
 export interface QuestionExchangeResponse extends ReviewAnswerResponse {

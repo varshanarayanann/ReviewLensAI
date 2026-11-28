@@ -1,8 +1,9 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -53,3 +54,4 @@ class Review(Base):
     run_id: Mapped[UUID] = mapped_column(ForeignKey("ingestion_runs.id"))
     review_text: Mapped[str] = mapped_column(Text)
     rating: Mapped[int] = mapped_column(Integer)
+    review_date: Mapped[date | None] = mapped_column(Date)

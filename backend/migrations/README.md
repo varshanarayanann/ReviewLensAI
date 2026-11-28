@@ -26,3 +26,7 @@ Migration `0006_create_action_items.sql` adds analysis-owned action items with
 title, optional description, priority, status, timestamps, cascade delete with
 the parent AnalysisTarget, and RLS without public policies. New rows default to
 `open` status and `medium` priority. Apply it before deploying action-item APIs.
+
+Migration `0007_add_review_date.sql` adds nullable `reviews.review_date` as a
+PostgreSQL `DATE`. Existing reviews have a null publication date. Apply it before
+deploying the backend that reads and writes review dates.

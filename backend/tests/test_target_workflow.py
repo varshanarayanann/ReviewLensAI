@@ -476,9 +476,11 @@ def test_review_listing_is_scoped_to_authorized_target(
         assert {row["target_id"] for row in reviews} == {target_id}
         assert {row["rating"] for row in reviews} == {4, 5}
         assert all(
-            set(row) == {"id", "target_id", "run_id", "review_text", "rating"}
+            set(row)
+            == {"id", "target_id", "run_id", "review_text", "rating", "review_date"}
             for row in reviews
         )
+        assert all(row["review_date"] is None for row in reviews)
         first = client.get(path, headers=auth, params={"limit": 1}).json()
         second = client.get(path, headers=auth, params={"limit": 1, "offset": 1}).json()
         assert first + second == reviews

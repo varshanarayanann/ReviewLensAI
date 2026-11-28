@@ -39,6 +39,7 @@ export interface PersistedReviewResponse {
   run_id: string
   review_text: string
   rating: number
+  review_date?: string | null
 }
 
 export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal) {

@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -37,6 +38,29 @@ def test_normalizes_valid_review_and_preserves_optional_metadata() -> None:
         ),
     )
     assert result.rejected == ()
+
+
+@pytest.mark.parametrize(
+    ("raw_date", "expected"),
+    [
+        (" 2026-10-31 ", date(2026, 10, 31)),
+        ("2026-11-01T00:15:00+01:00", date(2026, 10, 31)),
+        ("2026-11-01T00:15:00", None),
+        ("2026-02-30", None),
+        ("", None),
+        (None, None),
+        (123, None),
+        ("0001-01-01T00:00:00+01:00", None),
+    ],
+)
+def test_normalizes_optional_review_publication_date(raw_date, expected) -> None:
+    result = normalize_reviews(
+        [{"review_text": "Helpful staff", "rating": 5, "review_date": raw_date}]
+    )
+
+    assert result.rejected == ()
+    assert result.reviews[0].review_date == expected
+    assert result.reviews[0].source_metadata["review_date"] == raw_date
 
 
 def test_rejects_missing_review_text() -> None:

@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -13,3 +14,4 @@ class ReviewResponse(BaseModel):
     run_id: UUID
     review_text: str
     rating: int
+    review_date: date | None = None

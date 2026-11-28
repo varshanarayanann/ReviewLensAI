@@ -90,15 +90,22 @@ it('shows an explicit empty dataset for a saved target without reviews', async (
   expect(screen.queryByRole('button', { name: 'View saved reviews' })).not.toBeInTheDocument()
 })
 
-it('paginates persisted reviews and renders rating-only text safely', async () => {
-  const reviews = Array.from({ length: 20 }, (_, index) => ({ ...saved, id: `review-${index}`, review_text: `Review ${index}` }))
-  fetchMock.mockImplementation((url) => url.endsWith('/summary') ? Promise.resolve(json({ ...summary, review_count: 21 }))
-    : url.includes('/reviews?') ? Promise.resolve(json(url.endsWith('offset=0') ? reviews : [{ ...saved, id: 'last', review_text: '' }])) : defaultFetch(url))
+it('paginates persisted reviews and shows dates only when available', async () => {
+  const reviews = Array.from({ length: 20 }, (_, index) => ({ ...saved, id: `review-${index}`, review_text: `Review ${index}`, review_date: null }))
+  const last = { ...saved, id: 'last', review_text: '', review_date: '2026-11-01' }
+  fetchMock.mockImplementation((url) => {
+    if (url.endsWith('/summary')) return Promise.resolve(json({ ...summary, review_count: 21 }))
+    if (url.endsWith('/reviews?limit=20&offset=0')) return Promise.resolve(json(reviews))
+    if (url.endsWith('/reviews?limit=20&offset=20')) return Promise.resolve(json([last]))
+    return defaultFetch(url)
+  })
   show()
   const list = await openReviews()
   expect(within(list).getAllByRole('listitem')).toHaveLength(20)
+  expect(list.querySelector('time')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Next reviews' }))
   expect(await screen.findByText(MESSAGES.ratingOnlyReview)).toBeInTheDocument()
+  expect(screen.getByText('Nov 1, 2026')).toHaveAttribute('datetime', '2026-11-01')
   expect(screen.getByRole('button', { name: 'Next reviews' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: 'Previous reviews' }))
   expect(await screen.findByText('Review 0')).toBeInTheDocument()

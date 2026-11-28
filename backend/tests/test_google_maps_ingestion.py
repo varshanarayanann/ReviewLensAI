@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.targets import get_google_maps_source
 from app.models.ingestion import IngestionRun, Review
-from app.reviews.google_maps import ReviewCollectionError
+from app.reviews.google_maps import ReviewCollectionError, parse_google_maps_reviews
 from tests.test_ingestion_submission import source_targets as source_targets
 from tests.test_target_workflow import database as database
 
@@ -34,24 +35,50 @@ def test_owned_url_is_collected_normalized_and_persisted(
     client, database, source_targets, source
 ):
     headers, target = source_targets[0]
-    source.collect.return_value = [
-        {"review_text": "  Good coffee  ", "rating": 5},
-        {"review_text": "", "rating": 9},
-    ]
+    source.collect.return_value = parse_google_maps_reviews(
+        [
+            {
+                "text": "  Good coffee  ",
+                "stars": 5,
+                "publishedAtDate": "2026-11-01T00:30:00.000Z",
+                "name": "Unused provider field",
+            },
+            {"text": None, "stars": 4},
+            {"text": "Slow service", "stars": 3, "publishedAtDate": "last week"},
+            {"text": "", "stars": 9},
+        ],
+        limit=4,
+    )
     response = request_collection(client, headers, target)
     assert response.status_code == 200
     result = response.json()
     assert (result["state"], result["persisted_count"], result["rejected_count"]) == (
         "partial",
-        1,
+        3,
         1,
     )
     source.collect.assert_called_once_with("https://google.com/maps/place/X")
     with Session(database) as db:
-        review = db.scalar(select(Review))
-        assert review.target_id == UUID(target)
-        assert review.run_id == UUID(result["run_id"])
-        assert review.review_text == "Good coffee" and review.rating == 5
+        reviews = db.scalars(select(Review)).all()
+        assert {review.target_id for review in reviews} == {UUID(target)}
+        assert {review.run_id for review in reviews} == {UUID(result["run_id"])}
+        assert sorted(
+            (review.rating, review.review_text, review.review_date)
+            for review in reviews
+        ) == [
+            (3, "Slow service", None),
+            (4, "", None),
+            (5, "Good coffee", date(2026, 11, 1)),
+        ]
+
+    response = client.get(f"/api/targets/{target}/reviews", headers=headers)
+    assert response.status_code == 200
+    assert {row["rating"]: row["review_date"] for row in response.json()} == {
+        3: None,
+        4: None,
+        5: "2026-11-01",
+    }
+    assert "Unused provider field" not in response.text
 
 
 def test_denied_targets_and_override_fields_never_contact_provider(

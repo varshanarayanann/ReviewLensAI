@@ -113,6 +113,7 @@ def copy_target(
                         run_id=run.id,
                         review_text=review.review_text,
                         rating=review.rating,
+                        review_date=review.review_date,
                     )
                 )
 
@@ -360,6 +361,7 @@ def persist_ingestion(
                 run_id=run_id,
                 review_text=review.review_text,
                 rating=review.rating,
+                review_date=review.review_date,
             )
             for review in normalized.reviews
         ]

@@ -35,3 +35,8 @@ Migration `0008_add_question_evidence_review_ids.sql` adds an ordered JSONB list
 of supporting review IDs to each question exchange. Existing exchanges get an
 empty list. Apply it after `0007` and before deploying the S3-013 backend. Review
 text and metadata are read from the authorized reviews when displaying evidence.
+
+Migration `0009_add_question_matching_review_ids.sql` adds an ordered JSONB list
+of matching review IDs to each question exchange. Existing exchanges get an
+empty list and retain their representative evidence. Apply it after `0008` and
+before deploying the S3-014 backend.

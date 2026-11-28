@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ def answer_question(
     reviews = review_context(db, owner_id, target.id)
     if not reviews:
         result = QuestionAnswer(
+            id=uuid4(),
             target_id=target.id,
             status=AnswerStatus.NO_REVIEWS,
             answer=None,
@@ -46,34 +47,55 @@ def answer_question(
         )
     )
     evidence: list[ReviewEvidence] = []
-    if response.outcome is ReplyOutcome.ANSWERED and response.evidence_review_ids:
+    matching_ids: list[str] = []
+    if response.outcome is ReplyOutcome.ANSWERED:
         context_ids = {review.review_id for review in reviews}
-        selected_ids = list(
-            dict.fromkeys(
-                str(review_id)
-                for review_id in response.evidence_review_ids
-                if review_id in context_ids
-            )
-        )[:MAX_EVIDENCE_REVIEWS]
+        selected_ids = authorized_review_ids(response.evidence_review_ids, context_ids)[
+            :MAX_EVIDENCE_REVIEWS
+        ]
         sources = load_review_evidence(db, owner_id, target.id, selected_ids)
         evidence = [
             sources[review_id] for review_id in selected_ids if review_id in sources
         ]
+        matches = authorized_review_ids(response.matching_review_ids, context_ids)
+        if set(matches).difference(sources):
+            matching_ids = list(
+                dict.fromkeys(
+                    [*matches, *(str(review.review_id) for review in evidence)]
+                )
+            )
     result = QuestionAnswer(
+        id=uuid4(),
         target_id=target.id,
         status=AnswerStatus(response.outcome.value),
         answer=response.text,
         review_count=len(reviews),
         evidence=evidence,
+        has_matching_reviews=bool(matching_ids),
     )
-    save_exchange(db, question, result)
+    save_exchange(db, question, result, matching_ids)
     return result
+
+
+def authorized_review_ids(
+    selected: tuple[UUID, ...], context_ids: set[UUID]
+) -> list[str]:
+    return list(
+        dict.fromkeys(
+            str(review_id) for review_id in selected if review_id in context_ids
+        )
+    )
 
 
 def load_review_evidence(
     db: Session, owner_id: UUID, target_id: UUID, review_ids: Iterable[str]
 ) -> dict[str, ReviewEvidence]:
-    ids = {UUID(review_id) for review_id in review_ids}
+    ids: set[UUID] = set()
+    for review_id in review_ids:
+        try:
+            ids.add(UUID(review_id))
+        except ValueError:
+            continue
     if not ids:
         return {}
     rows = db.execute(
@@ -96,15 +118,22 @@ def load_review_evidence(
     }
 
 
-def save_exchange(db: Session, question: str, result: QuestionAnswer) -> None:
+def save_exchange(
+    db: Session,
+    question: str,
+    result: QuestionAnswer,
+    matching_ids: list[str] | None = None,
+) -> None:
     db.add(
         QuestionExchange(
+            id=result.id,
             target_id=result.target_id,
             question=question,
             answer=result.answer,
             status=result.status.value,
             review_count=result.review_count,
             evidence_review_ids=[str(source.review_id) for source in result.evidence],
+            matching_review_ids=matching_ids or [],
         )
     )
     # A successful response is returned only after the complete pair is durable.

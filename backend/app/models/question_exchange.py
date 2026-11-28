@@ -50,6 +50,11 @@ class QuestionExchange(Base):
         default=list,
         server_default=text("'[]'"),
     )
+    matching_review_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

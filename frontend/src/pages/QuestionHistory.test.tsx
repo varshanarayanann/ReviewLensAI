@@ -56,6 +56,107 @@ async function historyList() {
   return screen.findByRole('list', { name: 'Saved Q&A history' })
 }
 
+const matchingRows = Array.from({ length: 21 }, (_, index) => ({
+  review_id: `source-${index}`, review_text: `Battery feedback ${index + 1}.`,
+  rating: index === 20 ? 4 : 5, review_date: index === 20 ? '2026-11-01' : null,
+}))
+const matchingAnswer = { ...first, review_count: matchingRows.length + 1, evidence: matchingRows.slice(0, 2), has_matching_reviews: true }
+const emptyMatches = 'No additional matching reviews are available for this answer.'
+
+it('paginates the current answer matches separately from evidence and the full dataset', async () => {
+  const unrelated = { id: 'other-review', target_id: target.id, run_id: 'run', review_text: 'Unrelated feedback.', rating: 3 }
+  const completeDatasetPage = [unrelated, ...matchingRows.slice(0, 19).map((row) => ({ ...unrelated, ...row, id: row.review_id }))]
+  fetchMock.mockImplementation((url, options) => {
+    if (url.endsWith('/questions') && options?.method === 'POST') return Promise.resolve(json(matchingAnswer))
+    if (url.includes('/matching-reviews?')) {
+      const offset = Number(new URL(url).searchParams.get('offset'))
+      return Promise.resolve(json({ reviews: matchingRows.slice(offset, offset + 20), total: matchingRows.length }))
+    }
+    if (url.endsWith('/summary')) return Promise.resolve(json({ target_id: target.id, review_count: matchingAnswer.review_count, average_rating: 4 }))
+    if (url.includes('/reviews?')) return Promise.resolve(json(completeDatasetPage))
+    return standardFetch(url, options)
+  })
+  show()
+  const panel = within(await screen.findByRole('region', { name: 'Ask about reviews' }))
+  fireEvent.change(await panel.findByRole('textbox', { name: 'Question *' }), { target: { value: 'How is the battery?' } })
+  fireEvent.click(panel.getByRole('button', { name: 'Ask question' }))
+  const evidence = await panel.findByRole('list', { name: 'Supporting reviews' })
+  expect(within(evidence).getAllByRole('listitem')).toHaveLength(2)
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('/matching-reviews?'))).toBe(false)
+  fireEvent.click(panel.getByRole('button', { name: 'View matching reviews' }))
+  expect(within(await panel.findByRole('list', { name: 'Matching reviews' })).getAllByRole('listitem')).toHaveLength(20)
+  expect(panel.getByText('Showing matching reviews 1–20 of 21')).toBeInTheDocument()
+  fireEvent.click(panel.getByRole('button', { name: 'Next matching reviews' }))
+  const lastPage = within(await panel.findByRole('list', { name: 'Matching reviews' }))
+  expect(lastPage.getByText('Battery feedback 21.')).toBeInTheDocument()
+  expect(lastPage.getByText('Nov 1, 2026')).toHaveAttribute('datetime', '2026-11-01')
+  expect(lastPage.getByText(/4 out of 5/)).toBeInTheDocument()
+  expect(panel.getByRole('button', { name: 'Next matching reviews' })).toBeDisabled()
+  fireEvent.click(panel.getByRole('button', { name: 'Previous matching reviews' }))
+  expect(await panel.findByText('Showing matching reviews 1–20 of 21')).toBeInTheDocument()
+  expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/targets/battery/questions/first/matching-reviews?limit=20&offset=20',
+    expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer test-access-token' }) }))
+  fireEvent.click(panel.getByRole('button', { name: 'Hide matching reviews' }))
+  expect(panel.queryByRole('list', { name: 'Matching reviews' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'View saved reviews' }))
+  expect(within(await screen.findByRole('list', { name: 'Saved reviews' })).getByText(unrelated.review_text)).toBeInTheDocument()
+})
+
+it('restores the matching browser for saved answers and safely retries a failed load', async () => {
+  datasets.battery = [matchingAnswer, second]
+  let attempts = 0
+  fetchMock.mockImplementation((url, options) => url.includes('/matching-reviews?')
+    ? Promise.resolve(++attempts === 1 ? json({}, 503) : json({ reviews: matchingRows.slice(0, 3), total: 3 }))
+    : standardFetch(url, options))
+  show()
+  const saved = within(await historyList())
+  expect(saved.getByText(emptyMatches)).toBeInTheDocument()
+  fireEvent.click(saved.getByRole('button', { name: 'View matching reviews' }))
+  expect(await saved.findByText('Matching reviews could not be loaded.')).toBeInTheDocument()
+  fireEvent.click(saved.getByRole('button', { name: 'Retry matching reviews' }))
+  expect(within(await saved.findByRole('list', { name: 'Matching reviews' })).getByText('Battery feedback 3.')).toBeInTheDocument()
+  expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+})
+
+it.each([404, 401])('handles a matching endpoint returning %s', async (status) => {
+  datasets.battery = [matchingAnswer]
+  fetchMock.mockImplementation((url, options) => url.includes('/matching-reviews?')
+    ? Promise.resolve(json({}, status)) : standardFetch(url, options))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'View matching reviews' }))
+  if (status === 404) {
+    expect(await screen.findByText(emptyMatches)).toBeInTheDocument()
+    expect(screen.getByText(first.answer!)).toBeInTheDocument()
+  } else {
+    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+  }
+})
+
+it.each(['target', 'account'])('aborts and ignores a matching review request after %s switch', async (context) => {
+  datasets.battery = [matchingAnswer]
+  let complete!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { complete = resolve })
+  fetchMock.mockImplementation((url, options) => url.includes('/matching-reviews?') ? pending : standardFetch(url, options))
+  const { fake } = show()
+  fireEvent.click(await screen.findByRole('button', { name: 'View matching reviews' }))
+  expect(await screen.findByText('Loading matching reviews…')).toBeInTheDocument()
+  if (context === 'target') {
+    fireEvent.click(screen.getByRole('link', { name: 'Open service analysis' }))
+    await screen.findByRole('heading', { name: other.name })
+  } else {
+    fetchMock.mockResolvedValue(json({}, 404))
+    const next = fakeSession('user.b@example.com')
+    next.user.id = 'user-b'
+    next.access_token = 'user-b-token'
+    act(() => fake.emit('SIGNED_IN', next))
+    await screen.findByRole('heading', { name: 'Analysis target not found' })
+  }
+  await act(async () => complete(json({ reviews: matchingRows, total: matchingRows.length })))
+  expect(fetchMock.mock.calls.find(([url]) => url.includes('/matching-reviews?'))?.[1]?.signal?.aborted).toBe(true)
+  expect(screen.queryByRole('list', { name: 'Matching reviews' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Battery feedback 1.')).not.toBeInTheDocument()
+})
+
 it('restores persisted questions and answers in server order after a fresh session', async () => {
   const initial = show()
   await historyList()

@@ -56,11 +56,27 @@ export function getSavedReviews(base: string, targetId: string, token: string, o
 }
 
 export interface ReviewAnswerResponse {
+  id?: string
   target_id: string
   status: 'answered' | 'insufficient_evidence' | 'out_of_scope' | 'no_reviews'
   answer: string | null
   review_count: number
   evidence?: ReviewEvidenceResponse[]
+  has_matching_reviews?: boolean
+}
+
+export const MATCHING_REVIEW_PAGE_SIZE = 20
+
+export interface MatchingReviewPage {
+  reviews: ReviewEvidenceResponse[]
+  total: number
+}
+
+export function getMatchingReviews(base: string, targetId: string, questionId: string, token: string, offset: number, signal: AbortSignal) {
+  const path = `/${encodeURIComponent(targetId)}/questions/${encodeURIComponent(questionId)}/matching-reviews`
+  return targetRequest<MatchingReviewPage>(
+    base, `${path}?limit=${MATCHING_REVIEW_PAGE_SIZE}&offset=${offset}`, token, undefined, signal,
+  )
 }
 
 export interface QuestionExchangeResponse extends ReviewAnswerResponse {

@@ -14,7 +14,12 @@ from app.models import AnalysisTarget, QuestionExchange
 from app.qa.context import ContextTooLargeError
 from app.qa.llm import LLMClient, LLMUnavailableError
 from app.qa.service import TargetNotFoundError, answer_question, load_review_evidence
-from app.schemas.question import QuestionAnswer, QuestionExchangeRead, QuestionRequest
+from app.schemas.question import (
+    MatchingReviewPage,
+    QuestionAnswer,
+    QuestionExchangeRead,
+    QuestionRequest,
+)
 
 router = APIRouter(prefix="/api/targets", dependencies=[Depends(get_current_user)])
 logger = logging.getLogger(__name__)
@@ -76,11 +81,53 @@ def list_questions(
                         sources[review_id]
                         for review_id in exchange.evidence_review_ids
                         if review_id in sources
-                    ]
+                    ],
+                    "has_matching_reviews": bool(exchange.matching_review_ids),
                 }
             )
             for exchange in exchanges
         ]
+    except SQLAlchemyError as exc:
+        history_unavailable(db, target_id, exc)
+
+
+@router.get(
+    "/{target_id}/questions/{question_id}/matching-reviews",
+    response_model=MatchingReviewPage,
+)
+def list_matching_reviews(
+    target_id: UUID,
+    question_id: UUID,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MatchingReviewPage:
+    try:
+        owned(target_id, user, db)
+        exchange = db.scalar(
+            select(QuestionExchange).where(
+                QuestionExchange.id == question_id,
+                QuestionExchange.target_id == target_id,
+            )
+        )
+        if exchange is None:
+            raise HTTPException(404, "Saved question not found.")
+
+        matching_ids = dict.fromkeys(
+            review_id
+            for review_id in exchange.matching_review_ids
+            if isinstance(review_id, str)
+        )
+        sources = load_review_evidence(db, UUID(user.id), target_id, matching_ids)
+        if not sources.keys() - set(exchange.evidence_review_ids):
+            return MatchingReviewPage(reviews=[], total=0)
+        reviews = [
+            sources[review_id] for review_id in matching_ids if review_id in sources
+        ]
+        return MatchingReviewPage(
+            reviews=reviews[offset : offset + limit], total=len(reviews)
+        )
     except SQLAlchemyError as exc:
         history_unavailable(db, target_id, exc)
 

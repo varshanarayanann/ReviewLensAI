@@ -4,6 +4,7 @@ import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
 import { SupportingReviews } from './SupportingReviews'
+import { MatchingReviews } from './MatchingReviews'
 
 const outcomeLabels = {
   answered: 'Answered', insufficient_evidence: 'Not enough evidence',
@@ -72,6 +73,7 @@ export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAcc
             })}</time> · <span>{outcomeLabels[row.status]}</span></p>
             <p className="workspace-answer">{row.answer ?? MESSAGES.questionHistoryNoReviews}</p>
             <SupportingReviews answer={row} />
+            <MatchingReviews answer={row} apiBaseUrl={apiBaseUrl} token={token} />
           </li>)}
         </ol>)}
       <div className="saved-review-pagination">

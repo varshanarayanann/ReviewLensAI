@@ -483,6 +483,29 @@ The saved count and supporting IDs are separate from the full dataset in **View
 saved reviews**. The app verifies source ownership and text fidelity. Evidence
 selection and whether it supports the generated prose still depend on the model.
 
+### Matching reviews for an answer (S3-014)
+
+Apply `backend/migrations/0009_add_question_matching_review_ids.sql` after `0008`
+and before deploying this backend. Q&A still sends the complete authorized
+context within its existing budget. The model reports the reviews it identifies
+as relevant in a separate list of compact, request-local review numbers. The
+backend maps those numbers to persisted IDs and validates them against the active
+context. When the selection includes additional reviews, the matching set includes
+the validated selection and any representative sources the model omitted from it.
+The five-review limit applies to representative evidence. The matching selection
+has no additional size cap within the authorized context.
+
+**View matching reviews** is available on current and saved answers with a
+recorded matching set. The protected
+`GET /api/targets/{target_id}/questions/{question_id}/matching-reviews` endpoint
+returns the selected reviews in saved order, 20 per page by default, with a count
+of the source records still available. The lookup uses the active target and
+owner and reads current review text, ratings, and publication dates. If the
+available set contains only representative sources, it is treated as having no
+additional matches. Older answers have no matching set. **Save as new analysis**
+remaps matching IDs to the copy. **View saved reviews** remains the complete
+persisted dataset. Match selection depends on the model's assessment.
+
 ### Clear Q&A history (S3-008)
 
 Use **Clear Q&A history** below the history section. The confirmation names the

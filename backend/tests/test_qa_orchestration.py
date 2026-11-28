@@ -144,12 +144,16 @@ def test_controlled_model_answer_is_returned_to_the_user(client, fake_llm, phone
     response = ask(client, owner, target_id)
 
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert UUID(body["id"])
+    assert body == {
+        "id": body["id"],
         "target_id": target_id,
         "status": "answered",
         "answer": "Reviewers mostly praise the battery life.",
         "review_count": 3,
         "evidence": [],
+        "has_matching_reviews": False,
     }
 
 
@@ -188,12 +192,16 @@ def test_target_without_reviews_does_not_call_the_model(client, fake_llm, as_use
     response = ask(client, owner, empty)
 
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert UUID(body["id"])
+    assert body == {
+        "id": body["id"],
         "target_id": empty,
         "status": "no_reviews",
         "answer": None,
         "review_count": 0,
         "evidence": [],
+        "has_matching_reviews": False,
     }
     assert fake_llm.requests == []
 

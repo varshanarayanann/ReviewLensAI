@@ -82,12 +82,16 @@ def test_absent_parking_evidence_is_reported_as_a_limitation(client, fake_llm, d
     fake_llm.respond_with(LLMResponse(ReplyOutcome.INSUFFICIENT_EVIDENCE, limitation))
     response = ask(client, owner, target, "Is the parking lot safe at night?")
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert UUID(body["id"])
+    assert body == {
+        "id": body["id"],
         "target_id": target,
         "status": "insufficient_evidence",
         "answer": limitation,
         "review_count": 2,
         "evidence": [],
+        "has_matching_reviews": False,
     }
     request = fake_llm.last_request
     assert supplied_texts(request) == {"Café ☕ with great food", "Helpful service"}

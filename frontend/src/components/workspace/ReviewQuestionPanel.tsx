@@ -4,6 +4,7 @@ import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
 import { SupportingReviews } from './SupportingReviews'
+import { MatchingReviews } from './MatchingReviews'
 
 const MAX_QUESTION_LENGTH = 1000
 const answerTitles = {
@@ -111,6 +112,7 @@ export function ReviewQuestionPanel({ apiBaseUrl, targetId, targetName, token, o
           <h3>{answerTitles[answer.status]}</h3>
           <p className="workspace-answer">{answer.answer}</p>
           <SupportingReviews answer={answer} />
+          <MatchingReviews key={answer.id} answer={answer} apiBaseUrl={apiBaseUrl} token={token} />
         </>}
       </div>
     </>

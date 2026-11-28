@@ -138,6 +138,11 @@ def copy_target(
                         for review_id in exchange.evidence_review_ids
                         if review_id in review_ids
                     ],
+                    matching_review_ids=[
+                        review_ids[review_id]
+                        for review_id in exchange.matching_review_ids
+                        if review_id in review_ids
+                    ],
                     created_at=exchange.created_at,
                 )
             )

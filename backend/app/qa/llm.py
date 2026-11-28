@@ -36,6 +36,7 @@ class LLMResponse:
     outcome: ReplyOutcome
     text: str
     evidence_review_ids: tuple[UUID, ...] = ()
+    matching_review_ids: tuple[UUID, ...] = ()
 
 
 class LLMUnavailableError(Exception):

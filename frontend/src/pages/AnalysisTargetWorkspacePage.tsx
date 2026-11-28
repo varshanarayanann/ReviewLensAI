@@ -7,6 +7,7 @@ import { AnalysisTargetWorkspaceView, type AnalysisTargetWorkspaceState, type Re
 import { WorkspaceTargetSwitcher } from '../components/workspace/WorkspaceTargetSwitcher'
 import { DeleteTargetAction } from '../components/workspace/DeleteTargetAction'
 import { SavedReviewDataset } from '../components/workspace/SavedReviewDataset'
+import { ReviewFiltersForm } from '../components/workspace/ReviewFiltersForm'
 import { QuestionHistory } from '../components/workspace/QuestionHistory'
 import { ClearQuestionHistoryAction } from '../components/workspace/ClearQuestionHistoryAction'
 import { RenameAnalysisAction } from '../components/workspace/RenameAnalysisAction'
@@ -14,11 +15,14 @@ import { SaveAsAnalysisAction } from '../components/workspace/SaveAsAnalysisActi
 import { ApiError, collectGoogleMapsReviews, getReviewSummary, getWorkspace, type IngestionResultResponse } from '../lib/api/client'
 import { useAuth } from '../lib/auth/AuthContext'
 import { MESSAGES } from '../lib/messages'
+import { emptyReviewFilters, reviewFilterQuery } from '../lib/reviewFilters'
 
 function Workspace({ apiBaseUrl, targetId, token }: { apiBaseUrl: string; targetId: string; token: string }) {
   const { expireSession } = useAuth()
   const [state, setState] = useState<AnalysisTargetWorkspaceState>({ kind: 'loading' })
   const [summary, setSummary] = useState<ReviewSummaryState>({ kind: 'loading' })
+  const [appliedFilters, setAppliedFilters] = useState(emptyReviewFilters)
+  const filterQuery = reviewFilterQuery(appliedFilters)
   const [result, setResult] = useState<IngestionResultResponse | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [collecting, setCollecting] = useState(false)
@@ -126,12 +130,14 @@ function Workspace({ apiBaseUrl, targetId, token }: { apiBaseUrl: string; target
   return <>
     {state.kind === 'ready' && <WorkspaceTargetSwitcher apiBaseUrl={apiBaseUrl} targetId={targetId} token={token} />}
     <AnalysisTargetWorkspaceView state={state} summary={summary} onRetrySummary={() => void refreshSummary()}>
+      {state.kind === 'ready' && <ReviewFiltersForm applied={appliedFilters} onApply={setAppliedFilters} />}
       {state.kind === 'ready' && <section className="workspace-questions" aria-labelledby="review-questions-title">
         <h2 id="review-questions-title">Ask about reviews</h2>
         {summary.kind === 'ready' && summary.summary.review_count > 0
           ? <ReviewQuestionPanel key={questionVersion} apiBaseUrl={apiBaseUrl} targetId={targetId}
             disabled={clearingHistory} onBusyChange={setQuestionBusy}
-            targetName={state.target.name} token={token} onAccessDenied={handleAccessDenied} onAnswerSaved={refreshHistory} />
+            targetName={state.target.name} token={token} filterQuery={filterQuery}
+            onAccessDenied={handleAccessDenied} onAnswerSaved={refreshHistory} />
           : <p aria-live="polite" className="muted">{
             summary.kind === 'ready' ? MESSAGES.questionNoReviews
               : summary.kind === 'loading' ? MESSAGES.questionCheckingReviews
@@ -140,7 +146,7 @@ function Workspace({ apiBaseUrl, targetId, token }: { apiBaseUrl: string; target
       </section>}
       {state.kind === 'ready' && <QuestionHistory key={`${attempt}:${historyVersion}`}
         apiBaseUrl={apiBaseUrl} targetId={targetId} targetName={state.target.name}
-        token={token} onAccessDenied={handleAccessDenied} />}
+        token={token} filterQuery={filterQuery} onAccessDenied={handleAccessDenied} />}
       {state.kind === 'ready' && <ClearQuestionHistoryAction apiBaseUrl={apiBaseUrl}
         targetId={targetId} targetName={state.target.name} token={token} disabled={questionBusy}
         onAccessDenied={handleAccessDenied} onCleared={historyCleared} onPendingChange={setClearingHistory} />}
@@ -161,7 +167,7 @@ function Workspace({ apiBaseUrl, targetId, token }: { apiBaseUrl: string; target
       {state.kind === 'ready' && summary.kind === 'ready' && <SavedReviewDataset
         key={`${attempt}:${result?.run_id ?? 'none'}:${summary.summary.review_count}`}
         apiBaseUrl={apiBaseUrl} targetId={targetId} token={token}
-        total={summary.summary.review_count} onAccessDenied={handleAccessDenied} />}
+        total={summary.summary.review_count} filterQuery={filterQuery} onAccessDenied={handleAccessDenied} />}
       {state.kind === 'ready' && <div className="workspace-analysis-actions">
         <RenameAnalysisAction apiBaseUrl={apiBaseUrl} targetId={targetId}
           targetName={state.target.name} token={token} disabled={collecting || clearingHistory}

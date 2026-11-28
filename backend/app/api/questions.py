@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.review_filters import get_review_filters
 from app.api.targets import owned
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
@@ -14,12 +15,14 @@ from app.models import AnalysisTarget, QuestionExchange
 from app.qa.context import ContextTooLargeError
 from app.qa.llm import LLMClient, LLMUnavailableError
 from app.qa.service import TargetNotFoundError, answer_question, load_review_evidence
+from app.reviews.filters import review_filter_conditions
 from app.schemas.question import (
     MatchingReviewPage,
     QuestionAnswer,
     QuestionExchangeRead,
     QuestionRequest,
 )
+from app.schemas.review import ReviewFilters
 
 router = APIRouter(prefix="/api/targets", dependencies=[Depends(get_current_user)])
 logger = logging.getLogger(__name__)
@@ -100,6 +103,7 @@ def list_matching_reviews(
     question_id: UUID,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    filters: ReviewFilters = Depends(get_review_filters),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> MatchingReviewPage:
@@ -122,6 +126,10 @@ def list_matching_reviews(
         sources = load_review_evidence(db, UUID(user.id), target_id, matching_ids)
         if not sources.keys() - set(exchange.evidence_review_ids):
             return MatchingReviewPage(reviews=[], total=0)
+        if conditions := review_filter_conditions(filters):
+            sources = load_review_evidence(
+                db, UUID(user.id), target_id, matching_ids, conditions=conditions
+            )
         reviews = [
             sources[review_id] for review_id in matching_ids if review_id in sources
         ]

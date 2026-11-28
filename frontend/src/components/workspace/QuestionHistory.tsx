@@ -16,10 +16,11 @@ interface HistoryProps {
   targetId: string
   targetName: string
   token: string
+  filterQuery: string
   onAccessDenied: () => void
 }
 
-export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAccessDenied }: HistoryProps) {
+export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, filterQuery, onAccessDenied }: HistoryProps) {
   const { expireSession } = useAuth()
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -73,7 +74,7 @@ export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAcc
             })}</time> · <span>{outcomeLabels[row.status]}</span></p>
             <p className="workspace-answer">{row.answer ?? MESSAGES.questionHistoryNoReviews}</p>
             <SupportingReviews answer={row} />
-            <MatchingReviews answer={row} apiBaseUrl={apiBaseUrl} token={token} />
+            <MatchingReviews answer={row} apiBaseUrl={apiBaseUrl} token={token} filterQuery={filterQuery} />
           </li>)}
         </ol>)}
       <div className="saved-review-pagination">

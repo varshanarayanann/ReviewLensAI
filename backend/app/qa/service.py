@@ -1,7 +1,7 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from app.models import AnalysisTarget, QuestionExchange
@@ -88,7 +88,12 @@ def authorized_review_ids(
 
 
 def load_review_evidence(
-    db: Session, owner_id: UUID, target_id: UUID, review_ids: Iterable[str]
+    db: Session,
+    owner_id: UUID,
+    target_id: UUID,
+    review_ids: Iterable[str],
+    *,
+    conditions: Sequence[ColumnElement[bool]] = (),
 ) -> dict[str, ReviewEvidence]:
     ids: set[UUID] = set()
     for review_id in review_ids:
@@ -105,6 +110,7 @@ def load_review_evidence(
             Review.target_id == target_id,
             AnalysisTarget.owner_id == owner_id,
             Review.id.in_(ids),
+            *conditions,
         )
     )
     return {

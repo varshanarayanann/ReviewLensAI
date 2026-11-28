@@ -35,6 +35,12 @@ it('asks the same question against the newly active target and shows its matchin
       if (url === `${path}/reviews/summary`) {
         return Promise.resolve(json({ target_id: target.id, review_count: count, average_rating: rating }))
       }
+      if (url.startsWith(`${path}/reviews?`)) {
+        return Promise.resolve(json(Array.from({ length: count }, (_, index) => ({
+          id: `${target.id}-preview-${index}`, target_id: target.id, run_id: 'run',
+          review_text: `${target.name} review ${index + 1}`, rating,
+        }))))
+      }
       if (url === `${path}/questions` && options?.method === 'POST') {
         return Promise.resolve(json({ target_id: target.id, status: 'answered', answer, review_count: count, evidence }))
       }

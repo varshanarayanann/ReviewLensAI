@@ -18,13 +18,14 @@ interface ReviewQuestionPanelProps {
   targetId: string
   targetName: string
   token: string
+  filterQuery: string
   onAccessDenied: () => void
   onAnswerSaved?: () => void
   onBusyChange?: (busy: boolean) => void
   disabled?: boolean
 }
 
-export function ReviewQuestionPanel({ apiBaseUrl, targetId, targetName, token, onAccessDenied, onAnswerSaved, onBusyChange, disabled = false }: ReviewQuestionPanelProps) {
+export function ReviewQuestionPanel({ apiBaseUrl, targetId, targetName, token, filterQuery, onAccessDenied, onAnswerSaved, onBusyChange, disabled = false }: ReviewQuestionPanelProps) {
   const { expireSession } = useAuth()
   const [question, setQuestion] = useState('')
   const [fieldError, setFieldError] = useState('')
@@ -112,7 +113,7 @@ export function ReviewQuestionPanel({ apiBaseUrl, targetId, targetName, token, o
           <h3>{answerTitles[answer.status]}</h3>
           <p className="workspace-answer">{answer.answer}</p>
           <SupportingReviews answer={answer} />
-          <MatchingReviews key={answer.id} answer={answer} apiBaseUrl={apiBaseUrl} token={token} />
+          <MatchingReviews key={answer.id} answer={answer} apiBaseUrl={apiBaseUrl} token={token} filterQuery={filterQuery} />
         </>}
       </div>
     </>

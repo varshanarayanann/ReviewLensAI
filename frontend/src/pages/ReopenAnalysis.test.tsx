@@ -161,6 +161,6 @@ it('renders review text as text, supports expansion, and aborts when hidden', as
   fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
   fireEvent.click(screen.getByRole('button', { name: 'Hide saved reviews' }))
   await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved reviews' })).not.toBeInTheDocument())
-  const request = fetchMock.mock.calls.find(([url]) => url.includes('/reviews?'))!
+  const request = fetchMock.mock.calls.find(([url]) => url.includes('/reviews?limit=20'))!
   expect(request[1]?.signal?.aborted).toBe(true)
 })

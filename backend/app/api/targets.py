@@ -10,12 +10,14 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.review_filters import get_review_filters
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
 from app.models import ActionItem, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
+from app.reviews.filters import review_filter_conditions
 from app.reviews.google_maps import ApifyReviewSource, ReviewCollectionError
 from app.reviews.normalization import normalize_reviews
 from app.schemas import target_list
@@ -26,7 +28,7 @@ from app.schemas.analysis_target import (
     AnalysisTargetUpdate,
 )
 from app.schemas.ingestion_result import IngestionResult
-from app.schemas.review import ReviewResponse
+from app.schemas.review import ReviewFilters, ReviewResponse
 from app.schemas.review_summary import ReviewSummary
 
 router = APIRouter(prefix="/api/targets", dependencies=[Depends(get_current_user)])
@@ -220,13 +222,14 @@ def list_reviews(
     target_id: UUID,
     limit: int = fastapi.Query(default=50, ge=1, le=100),
     offset: int = fastapi.Query(default=0, ge=0),
+    filters: ReviewFilters = Depends(get_review_filters),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     target = owned(target_id, user, db)
     return db.scalars(
         select(Review)
-        .where(Review.target_id == target.id)
+        .where(Review.target_id == target.id, *review_filter_conditions(filters))
         .order_by(Review.id)
         .limit(limit)
         .offset(offset)
@@ -236,13 +239,14 @@ def list_reviews(
 @router.get("/{target_id}/reviews/summary", response_model=ReviewSummary)
 def review_summary(
     target_id: UUID,
+    filters: ReviewFilters = Depends(get_review_filters),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     target = owned(target_id, user, db)
     review_count, average_rating = db.execute(
         select(func.count(Review.id), func.avg(Review.rating)).where(
-            Review.target_id == target.id
+            Review.target_id == target.id, *review_filter_conditions(filters)
         )
     ).one()
     return ReviewSummary(

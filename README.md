@@ -363,8 +363,8 @@ protected backend APIs; reopening does not initiate ingestion or recreate a targ
 
 Use **View saved reviews** in **Reviews (N)** to load the persisted dataset in
 20-review pages. Numeric ratings, original text, and rating-only entries are
-displayed; long text can be expanded. Reviews load on demand, without fetching
-the whole dataset into the browser. Closing/reopening the viewer reloads from
+displayed, and long text can be expanded. The full browser loads one page on
+demand. Closing or reopening the viewer reloads from
 the backend. Failed review requests have safe retry actions. Switching targets or
 accounts unmounts the viewer and aborts pending requests to avoid showing old data.
 
@@ -505,6 +505,28 @@ available set contains only representative sources, it is treated as having no
 additional matches. Older answers have no matching set. **Save as new analysis**
 remaps matching IDs to the copy. **View saved reviews** remains the complete
 persisted dataset. Match selection depends on the model's assessment.
+
+### Filter the active review dataset (S3-016)
+
+In **Filter reviews**, edit the pending minimum or maximum rating and the start
+or end publication date. **Apply filters** updates review browsing, **Cancel**
+restores the applied selections, and **Clear filters** restores the full review
+browser. Applying new filters resets open review browsers to the first page.
+The three-review **Review Preview** is visible when the full browser is closed.
+Applied filters stay in the active workspace and reset on target or account changes.
+
+The existing reviews, reviews summary, and answer matching-reviews GET endpoints
+accept optional `min_rating`, `max_rating`, `start_date`, and `end_date`. Ratings
+are whole stars from 1 to 5, dates use `YYYY-MM-DD`, and both ranges are inclusive.
+Predicates combine with AND and any date boundary excludes undated reviews. The
+server checks ownership and applies the predicates before counting or paginating.
+Invalid or reversed ranges return 422.
+
+The overall workspace summary and newly asked questions use the full dataset.
+Representative supporting reviews remain attached to the saved answer. Browsing
+matching reviews intersects that answer's saved associations with the active
+filters. These reads keep the original answers, review references, and dataset
+intact. This feature uses the existing `reviews.review_date` column.
 
 ### Clear Q&A history (S3-008)
 

@@ -399,6 +399,9 @@ a {
 .workspace-question-history .button { min-height: 44px; }
 
 .workspace-saved-reviews { width: 100%; min-width: 0; }
+.workspace-review-filters { width: 100%; min-width: 0; }
+.review-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-3); }
+.review-filter-fields .field__control { min-width: 0; }
 .saved-review-list { list-style: none; padding: 0; }
 .saved-review-item { border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: var(--space-4); margin-block: var(--space-3); }
 .saved-review-text { white-space: pre-wrap; overflow-wrap: anywhere; }

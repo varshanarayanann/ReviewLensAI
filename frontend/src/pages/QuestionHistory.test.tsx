@@ -33,6 +33,10 @@ function standardFetch(url: string, options?: RequestInit): Promise<Response> {
   }
   if (url.endsWith('/latest')) return Promise.resolve(json(null))
   if (url.endsWith('/summary')) return Promise.resolve(json({ target_id: active.id, review_count: 2, average_rating: 4 }))
+  if (url.includes('/reviews?')) return Promise.resolve(json([1, 2].map((index) => ({
+    id: `${active.id}-preview-${index}`, target_id: active.id, run_id: 'run',
+    rating: 4, review_text: `${active.name} review ${index}`,
+  }))))
   if (url.endsWith('/api/targets')) return Promise.resolve(json([target, other]))
   return Promise.resolve(json(active))
 }

@@ -49,9 +49,10 @@ export interface ReviewEvidenceResponse extends ReviewContent {
   review_id: string
 }
 
-export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal) {
+export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal, filterQuery = '', limit = 20) {
+  const query = `limit=${limit}&offset=${offset}${filterQuery ? `&${filterQuery}` : ''}`
   return targetRequest<PersistedReviewResponse[]>(
-    base, `/${encodeURIComponent(targetId)}/reviews?limit=20&offset=${offset}`, token, undefined, signal,
+    base, `/${encodeURIComponent(targetId)}/reviews?${query}`, token, undefined, signal,
   )
 }
 
@@ -72,10 +73,11 @@ export interface MatchingReviewPage {
   total: number
 }
 
-export function getMatchingReviews(base: string, targetId: string, questionId: string, token: string, offset: number, signal: AbortSignal) {
+export function getMatchingReviews(base: string, targetId: string, questionId: string, token: string, offset: number, signal: AbortSignal, filterQuery = '') {
   const path = `/${encodeURIComponent(targetId)}/questions/${encodeURIComponent(questionId)}/matching-reviews`
+  const query = `limit=${MATCHING_REVIEW_PAGE_SIZE}&offset=${offset}${filterQuery ? `&${filterQuery}` : ''}`
   return targetRequest<MatchingReviewPage>(
-    base, `${path}?limit=${MATCHING_REVIEW_PAGE_SIZE}&offset=${offset}`, token, undefined, signal,
+    base, `${path}?${query}`, token, undefined, signal,
   )
 }
 
@@ -111,9 +113,10 @@ export async function getWorkspace(base: string, targetId: string, token: string
   return { target, result }
 }
 
-export function getReviewSummary(base: string, targetId: string, token: string) {
+export function getReviewSummary(base: string, targetId: string, token: string, filterQuery = '', signal?: AbortSignal) {
+  const path = `/${encodeURIComponent(targetId)}/reviews/summary`
   return targetRequest<ReviewSummaryResponse>(
-    base, `/${encodeURIComponent(targetId)}/reviews/summary`, token,
+    base, filterQuery ? `${path}?${filterQuery}` : path, token, undefined, signal,
   )
 }
 

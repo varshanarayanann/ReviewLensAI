@@ -26,7 +26,8 @@ function standardFetch(url: string, options?: RequestInit): Promise<Response> {
   if (url.endsWith('/questions') && options?.method === 'POST') return Promise.resolve(json({ target_id: active.id, status: 'answered', answer: 'Current response', review_count: 1 }))
   if (url.endsWith('/latest')) return Promise.resolve(json({ target_id: active.id, run_id: 'run', state: 'succeeded', persisted_count: 1, rejected_count: 0, message: 'Imported 1 review; rejected 0 records.' }))
   if (url.endsWith('/summary')) return Promise.resolve(json({ target_id: active.id, review_count: 1, average_rating: 5 }))
-  if (url.includes('/reviews?')) return Promise.resolve(json([review]))
+  if (url.includes('/reviews?')) return Promise.resolve(json([active.id === target.id
+    ? review : { ...review, id: 'service-review', target_id: active.id, review_text: 'Service review' }]))
   if (url.endsWith('/api/targets')) return Promise.resolve(json([target, other]))
   return Promise.resolve(json(active))
 }

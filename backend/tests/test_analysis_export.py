@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 from sqlalchemy import event, insert
@@ -22,14 +23,22 @@ def test_empty_analysis_and_access_denial(client, database, source_targets):
     missing = client.get(f"/api/targets/{uuid4()}/export.md", headers=other)
     assert denied.status_code == missing.status_code == 404
     assert denied.json() == missing.json() == {"detail": "Analysis target not found."}
+    before_export = datetime.now(UTC).replace(microsecond=0)
     response = client.get(path, headers=owner)
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/markdown; charset=utf-8"
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="analysis-{target}.md"'
+        == 'attachment; filename="source-target-analysis.md"'
     )
     assert "no-store" in response.headers["cache-control"]
+    exported = next(
+        line.removeprefix("Exported: ")
+        for line in response.text.splitlines()
+        if line.startswith("Exported: ")
+    )
+    stamp = datetime.fromisoformat(exported)
+    assert stamp.tzinfo == UTC and before_export <= stamp <= datetime.now(UTC)
     assert "    Source target\n" in response.text
     assert "Platform: Google Maps" in response.text
     assert "    https://google.com/maps/place/X" in response.text
@@ -113,6 +122,10 @@ def test_export_reads_full_scoped_history_and_current_summary(
 
     response = client.get(base + "/export.md", headers=owner)
     assert response.status_code == 200
+    assert (
+        unquote(response.headers["content-disposition"].split("UTF-8''")[1])
+        == "café-b-riverside-b-analysis.md"
+    )
     report = response.text
     assert f"    {name}\n" in report
     assert "Saved reviews: 2" in report and "Average rating: 4.0 / 5" in report

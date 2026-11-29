@@ -1,4 +1,4 @@
-from datetime import UTC
+from datetime import UTC, datetime
 from itertools import chain
 from typing import TextIO
 from uuid import UUID
@@ -19,8 +19,8 @@ def literal_block(value: str) -> str:
 
 def write_analysis_markdown(
     db: Session, target_id: UUID, owner_id: UUID, output: TextIO
-) -> None:
-    """Write one owner-scoped snapshot of the target, summary and saved exchanges."""
+) -> str:
+    """Write the owner-scoped snapshot and return its analysis name for the download."""
     ratings = (
         select(
             Review.target_id,
@@ -61,7 +61,9 @@ def write_analysis_markdown(
             raise NoResultFound
         target, count, average, run, first_exchange = first
         output.write(
-            "# ReviewLens analysis\n\n## Analysis name\n\n"
+            "# ReviewLens analysis\n\n"
+            f"Exported: {datetime.now(UTC).isoformat(timespec='seconds')}\n\n"
+            "## Analysis name\n\n"
             f"{literal_block(target.name)}\n\n"
         )
         platform = target.platform.value.replace("_", " ").title()
@@ -81,7 +83,7 @@ def write_analysis_markdown(
         output.write("\n## Q&A history\n\n")
         if first_exchange is None:
             output.write("No saved questions or answers.\n")
-            return
+            return target.name
         exchanges = chain((first_exchange,), (row.QuestionExchange for row in rows))
         for index, exchange in enumerate(exchanges, 1):
             timestamp = exchange.created_at
@@ -102,3 +104,4 @@ def write_analysis_markdown(
                 else "No reviews were available when this question was asked."
             )
             output.write(f"**Answer**\n\n{answer}\n\n")
+        return target.name

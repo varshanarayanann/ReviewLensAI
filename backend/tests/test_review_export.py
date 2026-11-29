@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import insert
 
-from app.export_names import review_csv_disposition
+from app.export_names import export_disposition
 from app.models.ingestion import IngestionRun, Review
 from tests.conftest import USER_A_ID
 from tests.test_ingestion_submission import source_targets as source_targets
@@ -134,11 +134,13 @@ def test_export_requires_the_verified_owner(client, database, source_targets):
 )
 def test_csv_filename_preserves_names_and_handles_punctuation(name, expected):
     target_id = uuid4()
-    assert review_csv_disposition(name, target_id) == expected.format(id=target_id)
+    assert export_disposition(name, target_id, "reviews.csv") == expected.format(
+        id=target_id
+    )
 
 
 def test_multibyte_filename_fits_on_disk():
-    disposition = review_csv_disposition("京" * 120, uuid4())
+    disposition = export_disposition("京" * 120, uuid4(), "reviews.csv")
     filename = unquote(disposition.split("UTF-8''")[1])
     assert filename.startswith("京") and filename.endswith("-reviews.csv")
     assert len(filename.encode()) <= 255

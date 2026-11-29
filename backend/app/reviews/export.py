@@ -10,12 +10,12 @@ from app.models.ingestion import Review
 
 
 def write_review_csv(
-    db: Session, target_id: UUID, owner_id: UUID, output: TextIO
-) -> None:
+    db: Session, target: AnalysisTarget, owner_id: UUID, output: TextIO
+) -> str:
     statement = (
         select(Review.id, Review.rating, Review.review_text)
         .join(AnalysisTarget, AnalysisTarget.id == Review.target_id)
-        .where(Review.target_id == target_id, AnalysisTarget.owner_id == owner_id)
+        .where(Review.target_id == target.id, AnalysisTarget.owner_id == owner_id)
         .order_by(Review.id)
         .execution_options(yield_per=256)
     )
@@ -29,3 +29,4 @@ def write_review_csv(
             ) or text.startswith(("\t", "\r", "\n")):
                 text = "'" + text
             writer.writerow((review_id, rating, text))
+    return target.name

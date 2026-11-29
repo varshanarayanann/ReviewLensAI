@@ -19,7 +19,7 @@ from app.analysis_export import write_analysis_markdown
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
-from app.export_names import review_csv_disposition
+from app.export_names import ExportSuffix, export_disposition
 from app.models import ActionItem, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
@@ -227,20 +227,23 @@ def list_reviews(
 
 
 def export_attachment(
-    disposition: str, media_type: str, write: Callable[[TextIO], None]
+    target_id: UUID,
+    suffix: ExportSuffix,
+    media_type: str,
+    write: Callable[[TextIO], str],
 ) -> StreamingResponse:
     # Finish the database read before sending headers; large files spill to disk.
     output = SpooledTemporaryFile(
         max_size=1024 * 1024, mode="w+", encoding="utf-8", newline=""
     )
     try:
-        write(output)
+        name = write(output)
         output.seek(0)
         return StreamingResponse(
             iter(partial(output.read, 64 * 1024), ""),
             media_type=media_type,
             headers={
-                "Content-Disposition": disposition,
+                "Content-Disposition": export_disposition(name, target_id, suffix),
                 "Cache-Control": "private, no-store",
             },
             background=BackgroundTask(output.close),
@@ -262,9 +265,10 @@ def export_reviews(
 ):
     target = owned(target_id, user, db)
     return export_attachment(
-        review_csv_disposition(target.name, target.id),
+        target.id,
+        "reviews.csv",
         "text/csv; charset=utf-8",
-        partial(write_review_csv, db, target.id, UUID(user.id)),
+        partial(write_review_csv, db, target, UUID(user.id)),
     )
 
 
@@ -280,7 +284,8 @@ def export_analysis(
 ):
     try:
         return export_attachment(
-            f'attachment; filename="analysis-{target_id}.md"',
+            target_id,
+            "analysis.md",
             "text/markdown; charset=utf-8",
             partial(write_analysis_markdown, db, target_id, UUID(user.id)),
         )

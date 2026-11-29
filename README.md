@@ -387,7 +387,9 @@ timestamp, outcome, and review count at answer time. An analysis with no reviews
 or history can still be exported. The authenticated endpoint is
 `GET /api/targets/{target_id}/export.md`. The current Q&A model stores no
 per-answer review citations. Stored questions and answers appear as literal text
-in the Markdown file.
+in the Markdown file. The filename uses the saved analysis name, for example
+`blue-bottle-mint-plaza-analysis.md`. The report records its export time in UTC,
+separately from the time each answer was saved.
 
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.

@@ -49,7 +49,7 @@ it.each([
   },
   {
     label: 'Export analysis as Markdown', pendingLabel: 'Exporting analysis…', path: 'export.md',
-    filename: 'analysis-target-a.md', disposition: 'attachment; filename="analysis-target-a.md"',
+    filename: 'saved-park-analysis.md', disposition: 'attachment; filename="saved-park-analysis.md"',
     mime: 'text/markdown', failure: MESSAGES.analysisExportFailed,
     contents: '# ReviewLens analysis\n\n## Q&A history\n',
   },

@@ -3,6 +3,7 @@ import { ApiError, getSavedReviews, type PersistedReviewResponse } from '../../l
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
+import { ExportAction } from './ExportAction'
 
 interface DatasetProps {
   apiBaseUrl: string
@@ -76,10 +77,13 @@ export function SavedReviewDataset(props: DatasetProps) {
   const [open, setOpen] = useState(false)
   return <section className="workspace-saved-reviews" aria-labelledby="saved-reviews-title">
     <h2 id="saved-reviews-title">Reviews ({props.total})</h2>
-    {props.total === 0 ? <p className="muted">{MESSAGES.savedReviewsEmpty}</p> : <>
-      <button type="button" className="button button--secondary" aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}>{open ? 'Hide saved reviews' : 'View saved reviews'}</button>
-      {open && <ReviewPage {...props} />}
-    </>}
+    {props.total === 0 && <p className="muted">{MESSAGES.savedReviewsEmpty}</p>}
+    <div className="saved-review-actions">
+      {props.total > 0 && <button type="button" className="button button--secondary" aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}>{open ? 'Hide saved reviews' : 'View saved reviews'}</button>}
+      <ExportAction format="csv" apiBaseUrl={props.apiBaseUrl} targetId={props.targetId}
+        token={props.token} onAccessDenied={props.onAccessDenied} />
+    </div>
+    {open && props.total > 0 && <ReviewPage {...props} />}
   </section>
 }

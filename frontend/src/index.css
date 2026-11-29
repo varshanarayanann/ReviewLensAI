@@ -404,7 +404,8 @@ a {
 .saved-review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .saved-review-text--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .saved-review-stars { color: var(--color-rating); }
-.saved-review-pagination { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.saved-review-actions, .saved-review-pagination { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.saved-review-pagination { margin-top: var(--space-4); }
 .workspace-saved-reviews .button { min-height: 44px; }
 
 .workspace-target-actions { width: 100%; }

@@ -87,6 +87,43 @@ stores passwords. One team member sets up the shared Supabase project:
      `VITE_SUPABASE_ANON_KEY` = the anon or publishable key.
      Never use the service-role or `sb_secret_` key.
 
+## Public demo deployment (S3-020)
+
+Use the same release branch for the Netlify frontend and Render API. The team’s
+Supabase project supplies the database and login sessions.
+
+1. In Netlify, import the GitHub repository and select the release branch. The
+   root [Netlify configuration](netlify.toml) builds the Vite app from
+   `frontend/` and serves React routes such as `/targets/:id` on direct visits.
+   Record the assigned HTTPS site origin for the API and Supabase settings.
+2. In Render, create a Blueprint from that branch and the root
+   [Render configuration](render.yaml). Supply the production Supabase session
+   pooler `DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in the
+   Render dashboard. Set `CORS_ORIGINS` to the exact Netlify HTTPS origin.
+   Configure `APIFY_API_TOKEN` for ingestion. For Q&A, supply the provider's
+   key as `OPENAI_API_KEY`, its HTTPS `LLM_BASE_URL`, and a Responses-compatible
+   `LLM_MODEL` from the same account during the initial Blueprint sync. Use
+   `https://api.openai.com/v1` for OpenAI or the provider's own base URL for
+   a compatible service. Verify that the
+   release database has the migrations through `0006`; apply any outstanding
+   migrations in order using the [migration guide](backend/migrations/README.md).
+3. In Netlify’s build environment set `VITE_API_BASE_URL` to the assigned
+   Render HTTPS origin, and `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   to the public values for the same Supabase project. Trigger a new build so
+   Vite bundles these values. Set Supabase Auth’s Site URL to the production
+   Netlify origin and allow its exact `/login` callback.
+4. From the public URLs, check that the API returns 200 at `/api/health` and
+   `/api/health/db`, and 401 at `/api/me` before login. With a demo account,
+   reopen a saved analysis by its direct URL, ingest and refresh reviews, check
+   the summary and review list, ask a grounded question and an out-of-scope
+   question, reload the saved history, and download both exports. Verify the
+   analysis is inaccessible to a second account. Record the public frontend URL
+   and the deployed revision on #109 after verifying the live workflows.
+
+The service settings follow the hosts’ documented FastAPI and Vite deployment
+conventions. [Render FastAPI guide](https://render.com/docs/deploy-fastapi) ·
+[Netlify Vite guide](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+
 ## Running locally
 
 Use two terminals.
@@ -367,6 +404,29 @@ displayed; long text can be expanded. Reviews load on demand, without fetching
 the whole dataset into the browser. Closing/reopening the viewer reloads from
 the backend. Failed review requests have safe retry actions. Switching targets or
 accounts unmounts the viewer and aborts pending requests to avoid showing old data.
+
+Choose **Export reviews as CSV** in the same section to download every saved
+review for the active analysis. The authenticated endpoint
+`GET /api/targets/{target_id}/reviews/export.csv` returns UTF-8 CSV with columns
+`id` (ReviewLens review ID), `rating`, and `review_text`, ordered by review ID.
+Rating-only rows have a blank text field. An empty analysis produces a file with
+just the column headers. The export preserves quotation marks, commas and line
+breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
+download. The stored review keeps its original text. CSV filenames use the saved
+analysis name, for example `blue-bottle-mint-plaza-reviews.csv`. Names containing
+only punctuation or symbols use the analysis ID.
+
+Choose **Export analysis as Markdown** in the workspace to download a readable
+report. It includes the saved analysis name, Google Maps source, current review
+count and average rating, and the outcome of the latest ingestion. The report
+lists every saved question and response in chronological order, with its saved
+timestamp, outcome, and review count at answer time. An analysis with no reviews
+or history can still be exported. The authenticated endpoint is
+`GET /api/targets/{target_id}/export.md`. The current Q&A model stores no
+per-answer review citations. Stored questions and answers appear as literal text
+in the Markdown file. The filename uses the saved analysis name, for example
+`blue-bottle-mint-plaza-analysis.md`. The report records its export time in UTC,
+separately from the time each answer was saved.
 
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.

@@ -5,6 +5,7 @@ import { Alert } from '../components/ui/Alert'
 import { ReviewQuestionPanel } from '../components/workspace/ReviewQuestionPanel'
 import { AnalysisTargetWorkspaceView, type AnalysisTargetWorkspaceState, type ReviewSummaryState } from '../components/workspace/AnalysisTargetWorkspaceView'
 import { WorkspaceTargetSwitcher } from '../components/workspace/WorkspaceTargetSwitcher'
+import { ExportAction } from '../components/workspace/ExportAction'
 import { DeleteTargetAction } from '../components/workspace/DeleteTargetAction'
 import { SavedReviewDataset } from '../components/workspace/SavedReviewDataset'
 import { QuestionHistory } from '../components/workspace/QuestionHistory'
@@ -163,6 +164,8 @@ function Workspace({ apiBaseUrl, targetId, token }: { apiBaseUrl: string; target
         apiBaseUrl={apiBaseUrl} targetId={targetId} token={token}
         total={summary.summary.review_count} onAccessDenied={handleAccessDenied} />}
       {state.kind === 'ready' && <div className="workspace-analysis-actions">
+        <ExportAction format="markdown" apiBaseUrl={apiBaseUrl} targetId={targetId}
+          token={token} onAccessDenied={handleAccessDenied} />
         <RenameAnalysisAction apiBaseUrl={apiBaseUrl} targetId={targetId}
           targetName={state.target.name} token={token} disabled={collecting || clearingHistory}
           onRenamed={(name) => setState({ kind: 'ready', target: { ...state.target, name } })}

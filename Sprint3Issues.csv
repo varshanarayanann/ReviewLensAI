@@ -382,3 +382,329 @@ Teams are not required to add:
 10. A security-scanning platform beyond existing course/project expectations.
 
 **Rules:** S3-BR-031 through S3-BR-034",sprint-3,Sprint 3
+S3-021,S3-021 — Persist action items within an analysis,"**User Story**
+
+As an authenticated user, I want my action items to be associated with an analysis so that I can return to them later without losing my progress.
+
+**Acceptance Criteria**
+
+- Action items are stored persistently in the application database.
+- Each action item belongs to exactly one existing analysis.
+- Each action item has a unique identifier, title, optional description, priority, status, creation timestamp, and update timestamp.
+- Newly created action items default to Open status and Medium priority.
+- Only supported priority and status values are accepted.
+- Action items cannot exist without a valid associated analysis.
+- The database changes are introduced through a migration compatible with the existing application.
+
+**Technical Notes**
+
+Create a SQLAlchemy model and corresponding database migration for action items. Reuse the existing analysis entity and its ownership relationship. Follow existing project conventions for identifiers, timestamps, constraints, and migrations.
+
+Suggested table name: `action_items`.
+
+Suggested fields:
+
+- id
+- target_id or the existing analysis foreign key
+- title
+- description
+- priority
+- status
+- created_at
+- updated_at
+
+**Automated Tests**
+
+- Valid action item persistence.
+- Default status and priority.
+- Invalid analysis foreign key.
+- Invalid status or priority.
+- Required field validation.
+
+**Dependencies**
+
+Existing analysis persistence and ownership models. Coordinate with S3-001 if that story changes the underlying analysis structure.
+
+**Blocks:** S3-023, S3-024, S3-025.",sprint-3,Sprint 3
+S3-022,S3-022 — Integrate action items with the analysis lifecycle,"**User Story**
+
+As an analysis owner, I want my action items to behave consistently when I rename, duplicate, reopen, or delete an analysis so that my saved information remains organized.
+
+**Acceptance Criteria**
+
+- Renaming an analysis does not modify or remove its action items.
+- Reopening an analysis preserves its previously saved action items.
+- Duplicating an analysis creates a separate analysis with an empty Action Tracker.
+- Duplicating an analysis does not modify the original action items.
+- Deleting an analysis removes its associated action items and supporting review relationships.
+- Deleting one analysis does not affect action items belonging to another analysis.
+- Existing analysis ownership restrictions remain enforced.
+
+**Technical Notes**
+
+Integrate the action item model with the existing analysis lifecycle behavior. Use appropriate database relationships, cascading deletion, or transactional service logic consistent with the repository.
+
+Do not introduce a separate analysis ownership system.
+
+**Automated Tests**
+
+- Action items survive analysis renaming and reopening.
+- Duplicated analyses start with no action items.
+- Original action items remain unchanged after duplication.
+- Analysis deletion removes associated action items and evidence links.
+- Deleting an analysis does not affect another user's data.
+
+**Dependencies**
+
+S3-021, S3-025, and the existing analysis lifecycle stories S3-002, S3-003, S3-004, and S3-005.",sprint-3,Sprint 3
+S3-023,S3-023 — Create and retrieve action items,"**User Story**
+
+As an authenticated user, I want to create action items and retrieve them within an analysis so that I can keep track of areas I want to address.
+
+**Acceptance Criteria**
+
+- An authenticated user can create an action item within an analysis they own.
+- The user can provide a title, optional description, and priority.
+- A new action item defaults to Open status.
+- Created action items are saved to the database.
+- Users can retrieve all action items associated with their selected analysis.
+- Retrieving action items returns their identifiers, descriptions, priorities, statuses, and timestamps.
+- An analysis without action items returns an empty collection.
+- Empty or whitespace-only titles are rejected.
+- Unsupported priorities are rejected.
+- Unauthenticated users cannot create or retrieve action items.
+- Users cannot create or retrieve action items within analyses they do not own.
+
+**Technical Notes**
+
+Introduce request and response schemas, service logic, and API routes for action item creation and retrieval.
+
+Suggested endpoints, subject to existing API conventions:
+
+- POST /api/targets/{target_id}/actions
+- GET /api/targets/{target_id}/actions
+
+Determine the authenticated user through the existing authentication mechanism. Do not trust ownership identifiers supplied by the frontend.
+
+**Automated Tests**
+
+- Successful creation and retrieval.
+- Persistence across separate requests.
+- Retrieval of an empty action item collection.
+- Empty title and invalid priority rejection.
+- Unauthenticated requests.
+- Cross-user access rejection.
+
+**Dependencies**
+
+S3-021.
+
+**Blocks:** S3-024, S3-027, S3-029.",sprint-3,Sprint 3
+S3-024,"S3-024 — Edit, Delete, and Update Action Item Status","**User Story**
+
+As an analysis owner, I want to edit, delete, and update the status of my action items so that I can manage my progress over time.
+
+**Acceptance Criteria**
+
+- Users can edit the title, description, and priority of their existing action items.
+- Users can change an action item's status to Open, In Progress, or Resolved.
+- Users can reopen previously resolved action items.
+- Updated information persists across requests.
+- Users can delete action items they own.
+- Deleting an action item removes its supporting review relationships without deleting the original customer reviews.
+- Invalid titles, priorities, and statuses are rejected.
+- Requests for nonexistent action items are handled appropriately.
+- Users cannot modify or delete action items belonging to another user or analysis.
+
+**Technical Notes**
+
+Suggested endpoints:
+
+- PATCH /api/targets/{target_id}/actions/{action_id}
+- DELETE /api/targets/{target_id}/actions/{action_id}
+
+Verify both analysis ownership and the action item's association with the requested analysis before performing any mutation.
+
+Follow existing application conventions for validation, transactions, error responses, and authorization.
+
+**Automated Tests**
+
+- Successful editing and status updates.
+- Status persistence.
+- Reopening a resolved action item.
+- Successful deletion.
+- Deletion of evidence relationships without deleting reviews.
+- Invalid input rejection.
+- Nonexistent action item handling.
+- Unauthorized modification and deletion.
+
+**Dependencies**
+
+S3-021, S3-023. Coordinate with S3-025 for evidence relationship deletion.
+
+**Blocks:** S3-029, S3-030.",sprint-3,Sprint 3
+S3-025,S3-025 — Persist Supporting Review Relationships,"**User Story**
+
+As an analysis owner, I want my action items to retain relationships with relevant customer reviews so that I can revisit the feedback that led me to create each task.
+
+**Acceptance Criteria**
+
+- An action item can be associated with multiple existing customer reviews.
+- A customer review can support multiple action items.
+- Supporting review relationships are stored persistently.
+- An action item can exist without supporting reviews.
+- Duplicate relationships between the same action item and review are prevented.
+- Relationships reference valid action items and persisted reviews.
+- Removing an evidence relationship does not delete the original review.
+- Deleting an action item removes its associated evidence relationships.
+
+**Technical Notes**
+
+Introduce a SQLAlchemy relationship model and database migration.
+
+Suggested table name: `action_item_reviews`.
+
+Suggested fields:
+
+- action_item_id
+- review_id
+
+Use a composite primary key or an equivalent uniqueness constraint to prevent duplicate relationships.
+
+Coordinate with S3-027 to ensure reviews from different analyses cannot be linked. Enforce this invariant at the service layer and, where compatible with the existing schema, through database constraints.
+
+**Automated Tests**
+
+- Successful relationship persistence.
+- Multiple reviews associated with one action item.
+- One review associated with multiple action items.
+- Duplicate relationship prevention.
+- Invalid foreign key rejection.
+- Relationship deletion without review deletion.
+
+**Dependencies**
+
+S3-021 and the existing persisted review model.
+
+**Blocks:** S3-027, S3-028, S3-026.",sprint-3,Sprint 3
+S3-026,S3-026 — Preserve Action Items During Review Refresh,"**User Story**
+
+As an analysis owner, I want my action items and their supporting reviews to remain available when I refresh my review dataset so that I do not lose previously recorded work.
+
+**Acceptance Criteria**
+
+- Refreshing an analysis does not delete or reset its action items.
+- Existing task titles, descriptions, priorities, and statuses remain unchanged.
+- Existing evidence relationships remain valid when the referenced reviews are retained.
+- Repeated ingestion of an existing review does not create duplicate evidence relationships.
+- Newly imported reviews can be linked to existing action items.
+- A failed refresh does not modify existing action items or evidence relationships.
+- If a referenced review becomes unavailable, the action item itself remains accessible.
+- Refreshing one analysis does not affect another analysis's action items.
+
+**Technical Notes**
+
+Integrate with the existing Sprint 3 review refresh and deduplication logic.
+
+Preserve stable review identifiers wherever the existing refresh design permits. If a review is physically deleted, remove its invalid relationship without deleting the action item. If reviews are retained but marked unavailable, handle that state consistently.
+
+Do not change the existing refresh contract unnecessarily.
+
+**Automated Tests**
+
+- Successful refresh preserves tasks and evidence relationships.
+- Duplicate review ingestion does not duplicate evidence.
+- Failed refresh preserves existing state.
+- Newly imported reviews can support existing tasks.
+- Unavailable or removed reviews do not cause task deletion.
+- Refresh does not affect another analysis.
+
+**Dependencies**
+
+S3-025, S3-027, and existing refresh stories S3-009 through S3-012.",sprint-3,Sprint 3
+S3-027,S3-027 — Link and Unlink Supporting Reviews,"**User Story**
+
+As an analysis owner, I want to attach relevant customer reviews to my action items so that I have supporting evidence for the issues I am addressing.
+
+**Acceptance Criteria**
+
+- Users can link existing reviews to an action item within their analysis.
+- Multiple reviews can be linked to the same action item.
+- Users can retrieve the reviews associated with an action item.
+- Users can remove individual supporting review relationships.
+- Removing a relationship does not delete the original review or action item.
+- Linking the same review more than once does not create duplicate relationships.
+- Reviews belonging to another analysis cannot be linked.
+- Users cannot retrieve, link, or unlink evidence for action items they do not own.
+- Nonexistent review and action item identifiers are handled appropriately.
+
+**Technical Notes**
+
+Use the relationship model introduced in S3-025 and the action item model introduced in S3-021.
+
+Suggested endpoints:
+
+- GET /api/targets/{target_id}/actions/{action_id}/reviews
+- POST /api/targets/{target_id}/actions/{action_id}/reviews
+- DELETE /api/targets/{target_id}/actions/{action_id}/reviews/{review_id}
+
+Verify that the authenticated user owns the analysis, that the action item belongs to the analysis, and that every requested review belongs to the same analysis.
+
+Reuse existing review response schemas where appropriate.
+
+For a request containing multiple review identifiers, validate the entire request before saving relationships so an invalid identifier does not leave an unintended partial update.
+
+**Automated Tests**
+
+- Successful linking and retrieval of supporting reviews.
+- Linking multiple reviews.
+- Successful unlinking.
+- Duplicate relationship prevention.
+- Nonexistent review rejection.
+- Cross-analysis review linking rejection.
+- Cross-user access rejection.
+- Invalid batch requests do not create unintended relationships.
+
+**Dependencies**
+
+S3-021, S3-023, S3-025.
+
+**Blocks:** S3-028, S3-030.",sprint-3,Sprint 3
+S3-028,S3-028 — Implement Review Selection and Evidence Display,"**User Story**
+
+As an analysis owner, I want to select and view supporting reviews directly from the Action Tracker so that I can easily understand why an action item was created.
+
+**Acceptance Criteria**
+
+- Users can open a review selection interface from an existing action item.
+- Only reviews associated with the active analysis are available for selection.
+- Users can select one or more reviews and link them to the action item.
+- Previously linked reviews are displayed with relevant information, such as review text, rating, and date when available.
+- Ratings-only reviews are displayed appropriately.
+- Users can unlink individual reviews from an action item.
+- Previously linked reviews are not unintentionally linked again.
+- Loading, empty, and error states are handled appropriately.
+- Supporting reviews remain available after reopening the analysis.
+- The review selection interface integrates naturally into the existing Action Tracker.
+
+**Technical Notes**
+
+Reuse existing review browsing components, review data types, and API utilities where possible.
+
+Coordinate with Nidhi on the Action Tracker component interface and with Varsha on action item response schemas.
+
+Use the endpoints introduced in S3-027. The frontend must not be treated as the primary security boundary; ownership remains enforced by the backend.
+
+**Automated Tests**
+
+- Review selection and linking.
+- Display of saved supporting reviews.
+- Unlinking reviews.
+- Empty review dataset handling.
+- API failure handling.
+- Ratings-only review display.
+- Switching analyses does not display evidence from the previous analysis.
+
+**Dependencies**
+
+S3-027, S3-029, and existing review browsing story S3-015.",sprint-3,Sprint 3

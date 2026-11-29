@@ -368,6 +368,15 @@ the whole dataset into the browser. Closing/reopening the viewer reloads from
 the backend. Failed review requests have safe retry actions. Switching targets or
 accounts unmounts the viewer and aborts pending requests to avoid showing old data.
 
+Choose **Export reviews as CSV** in the same section to download every saved
+review for the active analysis. The authenticated endpoint
+`GET /api/targets/{target_id}/reviews/export.csv` returns UTF-8 CSV with columns
+`id` (ReviewLens review ID), `rating`, and `review_text`, ordered by review ID.
+Rating-only rows have a blank text field. An empty analysis produces a file with
+just the column headers. The export preserves quotation marks, commas and line
+breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
+download. The stored review keeps its original text.
+
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.
 Missing, deleted, and another user's targets remain inaccessible through the

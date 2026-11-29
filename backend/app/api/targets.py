@@ -1,14 +1,17 @@
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import UUID, uuid4
 
 import fastapi
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
@@ -16,6 +19,7 @@ from app.db import get_db
 from app.models import ActionItem, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
+from app.reviews.export import build_review_csv
 from app.reviews.google_maps import ApifyReviewSource, ReviewCollectionError
 from app.reviews.normalization import normalize_reviews
 from app.schemas import target_list
@@ -216,6 +220,29 @@ def list_reviews(
         .limit(limit)
         .offset(offset)
     ).all()
+
+
+@router.get(
+    "/{target_id}/reviews/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def export_reviews(
+    target_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target = owned(target_id, user, db)
+    csv_file = build_review_csv(db, target.id, UUID(user.id))
+    return StreamingResponse(
+        iter(partial(csv_file.read, 64 * 1024), ""),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="reviews-{target_id}.csv"',
+            "Cache-Control": "private, no-store",
+        },
+        background=BackgroundTask(csv_file.close),
+    )
 
 
 @router.get("/{target_id}/reviews/summary", response_model=ReviewSummary)

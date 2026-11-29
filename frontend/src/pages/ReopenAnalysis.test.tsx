@@ -38,6 +38,66 @@ async function openReviews() {
   return screen.findByRole('list', { name: 'Saved reviews' })
 }
 
+const exportLabel = 'Export reviews as CSV'
+
+it('retries a failed export and starts one authenticated CSV download from the workspace', async () => {
+  const csv = 'id,rating,review_text\r\nreview-a,5,Walking paths\r\n'
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:reviews')
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL
+    static revokeObjectURL = revokeObjectURL
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe('reviews-target-a.csv')
+    expect(this.href).toBe('blob:reviews')
+    expect(this.isConnected).toBe(true)
+  })
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  const endpoint = 'http://api.test/api/targets/target-a/reviews/export.csv'
+  const exportRequest = vi.fn().mockResolvedValueOnce(json({ detail: 'private' }, 503)).mockReturnValueOnce(pending)
+  fetchMock.mockImplementation((url) => url === endpoint ? exportRequest() : defaultFetch(url))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: exportLabel }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(MESSAGES.reviewExportFailed)
+  expect(click).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: exportLabel }))
+  expect(screen.getByRole('button', { name: 'Exporting reviews…' })).toBeDisabled()
+  await act(async () => finish(new Response(csv, { headers: { 'Content-Type': 'text/csv' } })))
+  expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({
+    headers: { Authorization: `Bearer ${fakeSession().access_token}` },
+  }))
+  expect(click).toHaveBeenCalledTimes(1)
+  expect(createObjectURL).toHaveBeenCalledTimes(1)
+  expect(await createObjectURL.mock.calls[0][0].text()).toBe(csv)
+  expect(await screen.findByRole('button', { name: exportLabel })).toBeEnabled()
+  await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:reviews'), { timeout: 3000 })
+})
+
+it.each([[401, 'Log in'], [404, 'Analysis target not found']])('handles denied CSV exports (%s)', async (status, heading) => {
+  fetchMock.mockImplementation((url) => url.endsWith('/export.csv')
+    ? Promise.resolve(json({}, Number(status))) : defaultFetch(url))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: exportLabel }))
+  expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
+})
+
+it('cancels a pending download when the user switches analyses', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  fetchMock.mockImplementation((url) => url.endsWith('/export.csv') ? pending : defaultFetch(url))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: exportLabel }))
+  fireEvent.click(screen.getByRole('link', { name: 'Open another saved analysis' }))
+  const options = fetchMock.mock.calls.find(([url]) => url.endsWith('/export.csv'))?.[1]
+  await waitFor(() => expect(options?.signal?.aborted).toBe(true))
+  await act(async () => finish(new Response('old dataset')))
+  expect(click).not.toHaveBeenCalled()
+  expect(screen.queryByText(MESSAGES.reviewExportFailed)).not.toBeInTheDocument()
+})
+
 it('reopens from the dashboard after a new session and restores server data without re-ingestion', async () => {
   const first = show()
   await openReviews()

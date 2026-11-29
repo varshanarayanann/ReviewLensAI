@@ -47,6 +47,14 @@ export function getSavedReviews(base: string, targetId: string, token: string, o
   )
 }
 
+export async function exportReviewsCsv(base: string, targetId: string, token: string, signal: AbortSignal) {
+  const response = await fetch(`${base}/api/targets/${encodeURIComponent(targetId)}/reviews/export.csv`, {
+    headers: { Authorization: `Bearer ${token}` }, signal,
+  })
+  if (!response.ok) throw new ApiError(response.status)
+  return response.blob()
+}
+
 export interface ReviewAnswerResponse {
   target_id: string
   status: 'answered' | 'insufficient_evidence' | 'out_of_scope' | 'no_reviews'

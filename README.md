@@ -100,9 +100,11 @@ Supabase project supplies the database and login sessions.
    [Render configuration](render.yaml). Supply the production Supabase session
    pooler `DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in the
    Render dashboard. Set `CORS_ORIGINS` to the exact Netlify HTTPS origin.
-   Configure `APIFY_API_TOKEN` for ingestion and `OPENAI_API_KEY` plus a
-   Responses-compatible `LLM_MODEL` available to that account for Q&A. For a
-   different provider, also set `LLM_BASE_URL` on Render. Verify that the
+   Configure `APIFY_API_TOKEN` for ingestion. For Q&A, supply the provider's
+   key as `OPENAI_API_KEY`, its HTTPS `LLM_BASE_URL`, and a Responses-compatible
+   `LLM_MODEL` from the same account during the initial Blueprint sync. Use
+   `https://api.openai.com/v1` for OpenAI or the provider's own base URL for
+   a compatible service. Verify that the
    release database has the migrations through `0006`; apply any outstanding
    migrations in order using the [migration guide](backend/migrations/README.md).
 3. In Netlify’s build environment set `VITE_API_BASE_URL` to the assigned

@@ -24,5 +24,7 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: LLM_BASE_URL
+        sync: false
       - key: LLM_MODEL
         sync: false

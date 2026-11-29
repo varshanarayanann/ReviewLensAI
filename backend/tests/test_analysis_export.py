@@ -1,0 +1,154 @@
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import event, insert
+from sqlalchemy.exc import OperationalError
+
+from app.models import QuestionExchange
+from tests.conftest import USER_A_ID
+from tests.test_ingestion_submission import source_targets as source_targets
+from tests.test_ingestion_submission import stored_rows
+from tests.test_target_workflow import database as database
+
+
+def test_empty_analysis_and_access_denial(client, database, source_targets):
+    (owner, target), (other, _) = source_targets
+    path = f"/api/targets/{target}/export.md"
+    before = stored_rows(database)
+    assert client.get(path).status_code == 401
+    denied = client.get(
+        path, headers={**other, "X-Owner-Id": USER_A_ID}, params={"owner_id": USER_A_ID}
+    )
+    missing = client.get(f"/api/targets/{uuid4()}/export.md", headers=other)
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json() == {"detail": "Analysis target not found."}
+    response = client.get(path, headers=owner)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert (
+        response.headers["content-disposition"]
+        == f'attachment; filename="analysis-{target}.md"'
+    )
+    assert "no-store" in response.headers["cache-control"]
+    assert "    Source target\n" in response.text
+    assert "Platform: Google Maps" in response.text
+    assert "    https://google.com/maps/place/X" in response.text
+    assert "Saved reviews: 0" in response.text
+    assert "No ingestion recorded." in response.text
+    assert "No saved questions or answers." in response.text
+    assert stored_rows(database) == before
+
+
+def test_export_reads_full_scoped_history_and_current_summary(
+    client, database, source_targets
+):
+    (owner, target), (other, foreign) = source_targets
+    base = f"/api/targets/{target}"
+    name = "Café <b>Riverside</b>"
+    assert client.patch(base, headers=owner, json={"name": name}).status_code == 200
+    sibling = client.post(
+        "/api/targets",
+        headers=owner,
+        json={
+            "name": "Sibling analysis",
+            "source_url": "https://google.com/maps/place/Other",
+        },
+    ).json()["id"]
+    for headers, unrelated in ((owner, sibling), (other, foreign)):
+        path = f"/api/targets/{unrelated}"
+        assert (
+            client.post(
+                path + "/questions",
+                headers=headers,
+                json={"question": "Unrelated question?"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                path + "/ingestions",
+                headers=headers,
+                json={"csv_text": "rating,review_text\n1,Unrelated review"},
+            ).json()["state"]
+            == "succeeded"
+        )
+
+    # More than both the history endpoint page size and the export fetch batch.
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    history = [
+        dict(
+            id=UUID(int=i),
+            target_id=UUID(target),
+            created_at=created,
+            question=f"Question text {i}",
+            answer=f"Saved answer {i}",
+            status="answered",
+            review_count=7,
+        )
+        for i in range(1, 132)
+    ]
+    history[0].update(answer=None, status="no_reviews", review_count=0)
+    history[-1].update(
+        question="Lines\r\n# Pretend heading",
+        answer="Café\n```\n<img src=x>\n![image](url)",
+    )
+    with database.begin() as conn:
+        conn.execute(insert(QuestionExchange), list(reversed(history)))
+    assert (
+        client.post(
+            base + "/ingestions",
+            headers=owner,
+            json={"csv_text": "rating,review_text\n5,Review A\n3,Review B"},
+        ).json()["state"]
+        == "succeeded"
+    )
+    assert (
+        client.post(
+            base + "/ingestions",
+            headers=owner,
+            json={"csv_text": "rating,review_text\ninvalid,Rejected"},
+        ).json()["state"]
+        == "failed"
+    )
+
+    response = client.get(base + "/export.md", headers=owner)
+    assert response.status_code == 200
+    report = response.text
+    assert f"    {name}\n" in report
+    assert "Saved reviews: 2" in report and "Average rating: 4.0 / 5" in report
+    assert (
+        "Latest ingestion: failed" in report
+        and "Reviews saved in that run: 0" in report
+    )
+    assert "Records rejected in that run: 1" in report
+    assert report.count("### Question ") == 131
+    assert "### Question 1\n\n    Question text 1\n" in report
+    assert "### Question 130\n\n    Question text 130\n" in report
+    assert "### Question 131\n\n    Lines\n    # Pretend heading" in report
+    assert "    Café\n    ```\n    <img src=x>\n    ![image](url)" in report
+    assert "No reviews were available when this question was asked." in report
+    assert "Outcome: Answered" in report and "Reviews at answer time: 7" in report
+    assert "2026-01-01T00:00:00+00:00" in report
+    assert "Unrelated" not in report and "Review A" not in report
+
+    assert client.delete(base + "/questions", headers=owner).status_code == 204
+    current = client.get(base + "/export.md", headers=owner).text
+    assert "No saved questions or answers." in current and "Saved answer" not in current
+
+
+def test_markdown_read_failure_returns_a_safe_error(client, database, source_targets):
+    owner, target = source_targets[0]
+
+    def fail(*_args):
+        raise OperationalError("synthetic private diagnostic", None, None)
+
+    event.listen(database, "before_cursor_execute", fail)
+    try:
+        response = client.get(f"/api/targets/{target}/export.md", headers=owner)
+    finally:
+        event.remove(database, "before_cursor_execute", fail)
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "The analysis could not be exported. Try again."
+    }
+    assert "content-disposition" not in response.headers

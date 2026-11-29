@@ -3,7 +3,7 @@ import { ApiError, getSavedReviews, type PersistedReviewResponse } from '../../l
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
-import { ExportReviewsAction } from './ExportReviewsAction'
+import { ExportAction } from './ExportAction'
 
 interface DatasetProps {
   apiBaseUrl: string
@@ -81,7 +81,7 @@ export function SavedReviewDataset(props: DatasetProps) {
     <div className="saved-review-actions">
       {props.total > 0 && <button type="button" className="button button--secondary" aria-expanded={open}
         onClick={() => setOpen((value) => !value)}>{open ? 'Hide saved reviews' : 'View saved reviews'}</button>}
-      <ExportReviewsAction apiBaseUrl={props.apiBaseUrl} targetId={props.targetId}
+      <ExportAction format="csv" apiBaseUrl={props.apiBaseUrl} targetId={props.targetId}
         token={props.token} onAccessDenied={props.onAccessDenied} />
     </div>
     {open && props.total > 0 && <ReviewPage {...props} />}

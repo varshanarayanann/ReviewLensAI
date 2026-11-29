@@ -377,6 +377,16 @@ just the column headers. The export preserves quotation marks, commas and line
 breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
 download. The stored review keeps its original text.
 
+Choose **Export analysis as Markdown** in the workspace to download a readable
+report. It includes the saved analysis name, Google Maps source, current review
+count and average rating, and the outcome of the latest ingestion. The report
+lists every saved question and response in chronological order, with its saved
+timestamp, outcome, and review count at answer time. An analysis with no reviews
+or history can still be exported. The authenticated endpoint is
+`GET /api/targets/{target_id}/export.md`. The current Q&A model stores no
+per-answer review citations. Stored questions and answers appear as literal text
+in the Markdown file.
+
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.
 Missing, deleted, and another user's targets remain inaccessible through the

@@ -47,8 +47,11 @@ export function getSavedReviews(base: string, targetId: string, token: string, o
   )
 }
 
-export async function exportReviewsCsv(base: string, targetId: string, token: string, signal: AbortSignal) {
-  const response = await fetch(`${base}/api/targets/${encodeURIComponent(targetId)}/reviews/export.csv`, {
+export type ExportFormat = 'csv' | 'markdown'
+
+export async function downloadTargetExport(base: string, targetId: string, token: string, format: ExportFormat, signal: AbortSignal) {
+  const path = format === 'csv' ? 'reviews/export.csv' : 'export.md'
+  const response = await fetch(`${base}/api/targets/${encodeURIComponent(targetId)}/${path}`, {
     headers: { Authorization: `Bearer ${token}` }, signal,
   })
   if (!response.ok) throw new ApiError(response.status)

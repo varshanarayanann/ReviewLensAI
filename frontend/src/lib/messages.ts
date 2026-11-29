@@ -6,6 +6,7 @@ export const MESSAGES = {
   questionHistoryUnavailable: 'Saved Q&A history could not be loaded. Try again.',
   questionHistoryNoReviews: 'No reviews were available when this question was asked.',
   savedReviewsUnavailable: 'Saved reviews could not be loaded. Try again.',
+  analysisExportFailed: 'Could not export the analysis. Try again.',
   reviewExportFailed: 'Could not export the reviews. Try again.',
   savedReviewsEmpty: 'No saved reviews are available. Ingest reviews to build this analysis.',
   ratingOnlyReview: 'Rating only — no written review.',

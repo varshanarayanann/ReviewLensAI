@@ -2,6 +2,8 @@ import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from tempfile import SpooledTemporaryFile
+from typing import TextIO
 from uuid import UUID, uuid4
 
 import fastapi
@@ -9,17 +11,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import NoResultFound, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
+from app.analysis_export import write_analysis_markdown
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
 from app.models import ActionItem, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
-from app.reviews.export import build_review_csv
+from app.reviews.export import write_review_csv
 from app.reviews.google_maps import ApifyReviewSource, ReviewCollectionError
 from app.reviews.normalization import normalize_reviews
 from app.schemas import target_list
@@ -222,6 +225,30 @@ def list_reviews(
     ).all()
 
 
+def export_attachment(
+    filename: str, media_type: str, write: Callable[[TextIO], None]
+) -> StreamingResponse:
+    # Finish the database read before sending headers; large files spill to disk.
+    output = SpooledTemporaryFile(
+        max_size=1024 * 1024, mode="w+", encoding="utf-8", newline=""
+    )
+    try:
+        write(output)
+        output.seek(0)
+        return StreamingResponse(
+            iter(partial(output.read, 64 * 1024), ""),
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "private, no-store",
+            },
+            background=BackgroundTask(output.close),
+        )
+    except BaseException:
+        output.close()
+        raise
+
+
 @router.get(
     "/{target_id}/reviews/export.csv",
     response_class=StreamingResponse,
@@ -233,16 +260,35 @@ def export_reviews(
     db: Session = Depends(get_db),
 ):
     target = owned(target_id, user, db)
-    csv_file = build_review_csv(db, target.id, UUID(user.id))
-    return StreamingResponse(
-        iter(partial(csv_file.read, 64 * 1024), ""),
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="reviews-{target_id}.csv"',
-            "Cache-Control": "private, no-store",
-        },
-        background=BackgroundTask(csv_file.close),
+    return export_attachment(
+        f"reviews-{target_id}.csv",
+        "text/csv; charset=utf-8",
+        partial(write_review_csv, db, target.id, UUID(user.id)),
     )
+
+
+@router.get(
+    "/{target_id}/export.md",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/markdown": {}}}},
+)
+def export_analysis(
+    target_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return export_attachment(
+            f"analysis-{target_id}.md",
+            "text/markdown; charset=utf-8",
+            partial(write_analysis_markdown, db, target_id, UUID(user.id)),
+        )
+    except NoResultFound:
+        raise HTTPException(404, "Analysis target not found.") from None
+    except SQLAlchemyError:
+        raise HTTPException(
+            503, "The analysis could not be exported. Try again."
+        ) from None
 
 
 @router.get("/{target_id}/reviews/summary", response_model=ReviewSummary)

@@ -43,16 +43,18 @@ const exportLabel = 'Export reviews as CSV'
 it.each([
   {
     label: exportLabel, pendingLabel: 'Exporting reviews…', path: 'reviews/export.csv',
-    filename: 'reviews-target-a.csv', mime: 'text/csv', failure: MESSAGES.reviewExportFailed,
+    filename: 'café-reviews.csv', disposition: "attachment; filename=\"analysis-reviews.csv\"; filename*=UTF-8''caf%C3%A9-reviews.csv",
+    mime: 'text/csv', failure: MESSAGES.reviewExportFailed,
     contents: 'id,rating,review_text\r\nreview-a,5,Walking paths\r\n',
   },
   {
     label: 'Export analysis as Markdown', pendingLabel: 'Exporting analysis…', path: 'export.md',
-    filename: 'analysis-target-a.md', mime: 'text/markdown', failure: MESSAGES.analysisExportFailed,
+    filename: 'analysis-target-a.md', disposition: 'attachment; filename="analysis-target-a.md"',
+    mime: 'text/markdown', failure: MESSAGES.analysisExportFailed,
     contents: '# ReviewLens analysis\n\n## Q&A history\n',
   },
 ])('retries a failed export and downloads $filename from the workspace', async ({
-  label, pendingLabel, path, filename, mime, failure, contents,
+  label, pendingLabel, path, filename, disposition, mime, failure, contents,
 }) => {
   const createObjectURL = vi.fn((_blob: Blob) => 'blob:reviews')
   const revokeObjectURL = vi.fn()
@@ -76,7 +78,7 @@ it.each([
   expect(click).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: label }))
   expect(screen.getByRole('button', { name: pendingLabel })).toBeDisabled()
-  await act(async () => finish(new Response(contents, { headers: { 'Content-Type': mime } })))
+  await act(async () => finish(new Response(contents, { headers: { 'Content-Type': mime, 'Content-Disposition': disposition } })))
   expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({
     headers: { Authorization: `Bearer ${fakeSession().access_token}` },
   }))

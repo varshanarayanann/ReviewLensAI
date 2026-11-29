@@ -1,9 +1,12 @@
 import csv
 from io import StringIO
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import insert
 
+from app.export_names import review_csv_disposition
 from app.models.ingestion import IngestionRun, Review
 from tests.conftest import USER_A_ID
 from tests.test_ingestion_submission import source_targets as source_targets
@@ -66,12 +69,20 @@ def test_export_reads_the_complete_current_dataset(client, database, source_targ
     )
     assert failed.json()["state"] == "failed"
 
-    response = client.get(path, headers=owner)
+    renamed = client.patch(
+        f"/api/targets/{target}", headers=owner, json={"name": "Blue Bottle Mint Plaza"}
+    )
+    assert renamed.status_code == 200
+    response = client.get(path, headers={**owner, "Origin": "http://localhost:5173"})
+    assert (
+        "content-disposition"
+        in response.headers["access-control-expose-headers"].lower()
+    )
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="reviews-{target}.csv"'
+        == 'attachment; filename="blue-bottle-mint-plaza-reviews.csv"'
     )
     assert "no-store" in response.headers["cache-control"]
     reader = csv.DictReader(StringIO(response.text, newline=""))
@@ -107,3 +118,27 @@ def test_export_requires_the_verified_owner(client, database, source_targets):
     assert denied.json() == missing.json()
     assert "Private text" not in denied.text
     assert stored_rows(database) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ('A/B "North" — 𝐏𝐚𝐫𝐤', 'attachment; filename="a-b-north-park-reviews.csv"'),
+        (
+            "Café 東京",
+            'attachment; filename="analysis-{id}-reviews.csv"; '
+            "filename*=UTF-8''caf%C3%A9-%E6%9D%B1%E4%BA%AC-reviews.csv",
+        ),
+        ("…", 'attachment; filename="analysis-{id}-reviews.csv"'),
+    ],
+)
+def test_csv_filename_preserves_names_and_handles_punctuation(name, expected):
+    target_id = uuid4()
+    assert review_csv_disposition(name, target_id) == expected.format(id=target_id)
+
+
+def test_multibyte_filename_fits_on_disk():
+    disposition = review_csv_disposition("京" * 120, uuid4())
+    filename = unquote(disposition.split("UTF-8''")[1])
+    assert filename.startswith("京") and filename.endswith("-reviews.csv")
+    assert len(filename.encode()) <= 255

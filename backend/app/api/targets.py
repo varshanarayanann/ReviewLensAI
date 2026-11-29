@@ -19,6 +19,7 @@ from app.analysis_export import write_analysis_markdown
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
+from app.export_names import review_csv_disposition
 from app.models import ActionItem, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
@@ -226,7 +227,7 @@ def list_reviews(
 
 
 def export_attachment(
-    filename: str, media_type: str, write: Callable[[TextIO], None]
+    disposition: str, media_type: str, write: Callable[[TextIO], None]
 ) -> StreamingResponse:
     # Finish the database read before sending headers; large files spill to disk.
     output = SpooledTemporaryFile(
@@ -239,7 +240,7 @@ def export_attachment(
             iter(partial(output.read, 64 * 1024), ""),
             media_type=media_type,
             headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Disposition": disposition,
                 "Cache-Control": "private, no-store",
             },
             background=BackgroundTask(output.close),
@@ -261,7 +262,7 @@ def export_reviews(
 ):
     target = owned(target_id, user, db)
     return export_attachment(
-        f"reviews-{target_id}.csv",
+        review_csv_disposition(target.name, target.id),
         "text/csv; charset=utf-8",
         partial(write_review_csv, db, target.id, UUID(user.id)),
     )
@@ -279,7 +280,7 @@ def export_analysis(
 ):
     try:
         return export_attachment(
-            f"analysis-{target_id}.md",
+            f'attachment; filename="analysis-{target_id}.md"',
             "text/markdown; charset=utf-8",
             partial(write_analysis_markdown, db, target_id, UUID(user.id)),
         )

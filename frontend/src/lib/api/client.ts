@@ -49,13 +49,30 @@ export function getSavedReviews(base: string, targetId: string, token: string, o
 
 export type ExportFormat = 'csv' | 'markdown'
 
+function exportFilename(header: string, format: ExportFormat, targetId: string) {
+  const fallback = format === 'csv' ? `reviews-${targetId}.csv` : `analysis-${targetId}.md`
+  const extension = format === 'csv' ? '.csv' : '.md'
+  const encoded = /;\s*filename\*=UTF-8''([^;]+)/i.exec(header)?.[1]
+  const plain = /;\s*filename="([^"]+)"/i.exec(header)?.[1]
+  try {
+    const filename = encoded ? decodeURIComponent(encoded) : plain
+    if (filename?.endsWith(extension) && /^[\p{L}\p{M}\p{N}-]+\.(csv|md)$/u.test(filename)) return filename
+  } catch {
+    // Older or malformed responses still get a usable, target-specific name.
+  }
+  return fallback
+}
+
 export async function downloadTargetExport(base: string, targetId: string, token: string, format: ExportFormat, signal: AbortSignal) {
   const path = format === 'csv' ? 'reviews/export.csv' : 'export.md'
   const response = await fetch(`${base}/api/targets/${encodeURIComponent(targetId)}/${path}`, {
     headers: { Authorization: `Bearer ${token}` }, signal,
   })
   if (!response.ok) throw new ApiError(response.status)
-  return response.blob()
+  return {
+    blob: await response.blob(),
+    filename: exportFilename(response.headers.get('Content-Disposition') ?? '', format, targetId),
+  }
 }
 
 export interface ReviewAnswerResponse {

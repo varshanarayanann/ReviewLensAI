@@ -375,7 +375,9 @@ review for the active analysis. The authenticated endpoint
 Rating-only rows have a blank text field. An empty analysis produces a file with
 just the column headers. The export preserves quotation marks, commas and line
 breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
-download. The stored review keeps its original text.
+download. The stored review keeps its original text. CSV filenames use the saved
+analysis name, for example `blue-bottle-mint-plaza-reviews.csv`. Names containing
+only punctuation or symbols use the analysis ID.
 
 Choose **Export analysis as Markdown** in the workspace to download a readable
 report. It includes the saved analysis name, Google Maps source, current review

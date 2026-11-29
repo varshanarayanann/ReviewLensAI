@@ -35,8 +35,8 @@ export function ExportAction({ format, apiBaseUrl, targetId, token, onAccessDeni
       const file = await downloadTargetExport(apiBaseUrl, targetId, token, format, controller.signal)
       if (controller.signal.aborted) return
       const link = document.createElement('a')
-      link.href = URL.createObjectURL(file)
-      link.download = format === 'csv' ? `reviews-${targetId}.csv` : `analysis-${targetId}.md`
+      link.href = URL.createObjectURL(file.blob)
+      link.download = file.filename
       document.body.append(link)
       try {
         link.click()

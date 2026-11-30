@@ -696,3 +696,16 @@ An open tracker reloads when you switch analyses. Its requests, list, filters,
 and drafts are scoped to the active analysis and authenticated session. The
 `ActionTracker` component offers a per-item `renderSupportingReviews` slot with
 `targetId` and `actionId` for S3-028.
+
+### Manage supporting reviews in the Action Tracker (S3-028)
+
+Select **View supporting reviews** on an action item to load its saved links.
+The panel shows the original review text, rating, and publication date when
+available. **Select supporting reviews** browses the active analysis's full saved
+dataset in pages. Select one or more reviews, then choose **Link selected reviews**.
+Selections carry across pages, and already linked reviews cannot be selected.
+**Unlink review** removes the association and leaves the saved review available.
+
+Only one action's evidence panel opens at a time. Changing the action, analysis,
+or session discards selections and cancels outstanding requests. Reopen the panel
+to load the persisted links from the backend.

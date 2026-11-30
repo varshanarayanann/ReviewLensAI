@@ -283,8 +283,8 @@ export function ActionTracker({ apiBaseUrl, targetId, token, onAccessDenied, ren
       {list.kind === 'ready' && (list.items.length === 0
         ? <p role="status" className="muted">{filter ? 'No action items match this status.' : 'No action items yet.'}</p>
         : <ul className="action-tracker-list" aria-label="Action items">
-          {list.items.map((item) => <li key={item.id} className="action-tracker-item">
-            <h3>{item.title}</h3>
+          {list.items.map((item) => <li key={item.id} className="action-tracker-item" aria-labelledby={`action-item-${item.id}`}>
+            <h3 id={`action-item-${item.id}`}>{item.title}</h3>
             <div className="action-tracker-buttons">
               <span className={`workspace-status workspace-status--${statusStyles[item.status]}`}>{statusLabels[item.status]}</span>
               <span>{priorityLabels[item.priority]} priority</span>

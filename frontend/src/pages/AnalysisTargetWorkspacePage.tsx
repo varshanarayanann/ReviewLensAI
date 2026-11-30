@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { AppShell } from '../components/layout/AppShell'
 import { Alert } from '../components/ui/Alert'
+import { ActionSupportingReviews } from '../components/workspace/ActionSupportingReviews'
 import { ActionTracker } from '../components/workspace/ActionTracker'
 import { ReviewQuestionPanel } from '../components/workspace/ReviewQuestionPanel'
 import { AnalysisTargetWorkspaceView, type AnalysisTargetWorkspaceState, type ReviewSummaryState } from '../components/workspace/AnalysisTargetWorkspaceView'
@@ -47,6 +48,7 @@ function Workspace({ apiBaseUrl, targetId, token, trackerOpen, toggleTracker }: 
   const [questionVersion, setQuestionVersion] = useState(0)
   const [questionBusy, setQuestionBusy] = useState(false)
   const [clearingHistory, setClearingHistory] = useState(false)
+  const [supportingActionId, setSupportingActionId] = useState<string | null>(null)
   const historyCleared = useCallback(() => {
     setQuestionVersion((value) => value + 1)
     refreshHistory()
@@ -135,6 +137,7 @@ function Workspace({ apiBaseUrl, targetId, token, trackerOpen, toggleTracker }: 
     setState({ kind: 'loading' })
     setResult(null)
     setCollectionError('')
+    setSupportingActionId(null)
     setAttempt((value) => value + 1)
   }
 
@@ -181,13 +184,20 @@ function Workspace({ apiBaseUrl, targetId, token, trackerOpen, toggleTracker }: 
         total={summary.summary.review_count} filterQuery={filterQuery} onAccessDenied={handleAccessDenied} />}
       {state.kind === 'ready' && <section className="workspace-action-tracker" aria-labelledby="action-tracker-title">
         <h2 id="action-tracker-title">Action Tracker</h2>
-        <button type="button" className="button button--secondary" onClick={toggleTracker}
+        <button type="button" className="button button--secondary" onClick={() => {
+          setSupportingActionId(null)
+          toggleTracker()
+        }}
           aria-expanded={trackerOpen} aria-controls="action-tracker-panel">
           {trackerOpen ? 'Hide Action Tracker' : 'Open Action Tracker'}
         </button>
         <div id="action-tracker-panel" hidden={!trackerOpen}>
           {trackerOpen && <ActionTracker apiBaseUrl={apiBaseUrl} targetId={targetId} token={token}
-            onAccessDenied={handleAccessDenied} />}
+            onAccessDenied={handleAccessDenied} renderSupportingReviews={({ targetId, actionId }) =>
+              <ActionSupportingReviews apiBaseUrl={apiBaseUrl} targetId={targetId} actionId={actionId} token={token}
+                onAccessDenied={handleAccessDenied} open={supportingActionId === actionId}
+                onToggle={() => setSupportingActionId((current) => current === actionId ? null : actionId)} />
+            } />}
         </div>
       </section>}
       {state.kind === 'ready' && <div className="workspace-analysis-actions">

@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ReviewContent } from '../../lib/api/client'
 import { MESSAGES } from '../../lib/messages'
 
-export function ReviewItem({ review }: { review: ReviewContent }) {
+export function ReviewItem({ review, children }: { review: ReviewContent; children?: ReactNode }) {
   const [expanded, setExpanded] = useState(false)
   const long = review.review_text.length > 240 || review.review_text.split('\n').length > 4
   const reviewDate = review.review_date
@@ -19,5 +19,6 @@ export function ReviewItem({ review }: { review: ReviewContent }) {
     </p>
     {long && <button type="button" className="button button--secondary" aria-expanded={expanded}
       onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : 'Show more'}</button>}
+    {children}
   </li>
 }

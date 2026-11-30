@@ -326,6 +326,24 @@ export async function deleteActionItem(base: string, targetId: string, token: st
   if (!response.ok) throw new ApiError(response.status)
 }
 
+function actionReviewsPath(targetId: string, actionId: string) {
+  return `${actionItemsPath(targetId, actionId)}/reviews`
+}
+
+export function getActionSupportingReviews(base: string, targetId: string, token: string, actionId: string, signal: AbortSignal) {
+  return targetRequest<PersistedReviewResponse[]>(base, actionReviewsPath(targetId, actionId), token, undefined, signal)
+}
+
+export function linkActionReviews(base: string, targetId: string, token: string, actionId: string, reviewIds: string[], signal: AbortSignal) {
+  return targetRequest<ActionItemResponse>(base, actionReviewsPath(targetId, actionId), token, { review_ids: reviewIds }, signal)
+}
+
+export async function unlinkActionReview(base: string, targetId: string, token: string, actionId: string, reviewId: string, signal: AbortSignal) {
+  const path = `${actionReviewsPath(targetId, actionId)}/${encodeURIComponent(reviewId)}`
+  const response = await fetchTarget(base, path, token, 'DELETE', undefined, signal)
+  if (!response.ok) throw new ApiError(response.status)
+}
+
 export async function getHealth(apiBaseUrl: string): Promise<HealthResponse> {
   const response = await fetch(`${apiBaseUrl}/api/health`)
   if (!response.ok) {

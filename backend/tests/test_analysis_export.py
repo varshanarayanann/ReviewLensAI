@@ -7,8 +7,11 @@ from sqlalchemy.exc import OperationalError
 
 from app.models import QuestionExchange
 from tests.conftest import USER_A_ID
+from tests.test_google_maps_ingestion import request_collection
+from tests.test_google_maps_ingestion import source as source
 from tests.test_ingestion_submission import source_targets as source_targets
 from tests.test_ingestion_submission import stored_rows
+from tests.test_review_dataset_integration import create_target, review_rows
 from tests.test_target_workflow import database as database
 
 
@@ -165,3 +168,57 @@ def test_markdown_read_failure_returns_a_safe_error(client, database, source_tar
         "detail": "The analysis could not be exported. Try again."
     }
     assert "content-disposition" not in response.headers
+
+
+def test_markdown_renders_only_available_saved_evidence_in_citation_order(
+    client, database, source_targets, source
+):
+    (owner, target), (other, foreign) = source_targets
+    private = create_target(client, owner, "Another analysis")
+    excluded_ids = []
+    for headers, unrelated, label in (
+        (owner, private, "Other analysis review"),
+        (other, foreign, "Other user review"),
+    ):
+        source.collect.return_value = [{"review_text": label, "rating": 4}]
+        assert request_collection(client, headers, unrelated).status_code == 200
+        excluded_ids.append(review_rows(client, headers, unrelated)[0]["id"])
+
+    source.collect.return_value = [
+        {
+            "review_text": "# Original\n<img src=x>",
+            "rating": 5,
+            "review_date": "2026-11-05",
+        },
+        {"review_text": "", "rating": 2},
+        {"review_text": "Matching but not representative", "rating": 3},
+    ]
+    assert request_collection(client, owner, target).status_code == 200
+    ids = {row["rating"]: row["id"] for row in review_rows(client, owner, target)}
+    with database.begin() as conn:
+        conn.execute(
+            insert(QuestionExchange).values(
+                target_id=UUID(target),
+                question="What did they report?",
+                answer="There are different ratings.",
+                status="answered",
+                review_count=3,
+                evidence_review_ids=[
+                    ids[2],
+                    *excluded_ids,
+                    "malformed",
+                    str(uuid4()),
+                    ids[5],
+                    ids[2],
+                ],
+                matching_review_ids=[ids[3]],
+            )
+        )
+
+    response = client.get(f"/api/targets/{target}/export.md", headers=owner)
+    assert response.status_code == 200
+    evidence = response.text.split("**Supporting reviews**\n\n", 1)[1]
+    assert evidence == (
+        "Rating: 2 / 5\n\n    Rating only. No written review.\n\n"
+        "Rating: 5 / 5 · Published: 2026-11-05\n\n    # Original\n    <img src=x>\n\n"
+    )

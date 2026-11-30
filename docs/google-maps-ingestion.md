@@ -56,10 +56,11 @@ Repeated imports append records,
 matching CSV behavior. Re-importing the same place can produce duplicates.
 Avoid repeated collection against the shared demo targets.
 
-Optional source IDs and dates reach normalization, while the current Review
-table stores text and rating. Source metadata persistence and deduplication
-remain separate work. Review availability and source access depend on the
-provider. Follow the applicable data-use terms for the dataset.
+The Review table stores text, rating, and the publication date when available.
+Provider timestamps are converted to their UTC calendar date. Missing or invalid
+publication dates are stored as null. Collection disables reviewer personal data.
+Review availability and source access depend on the provider. Follow the
+applicable data-use terms for the dataset.
 
 ## Verification
 

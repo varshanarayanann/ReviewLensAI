@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from app.qa.llm import LLMResponse, ReplyOutcome
 from tests.qa_harness import supplied_texts
 from tests.test_google_maps_ingestion import request_collection
@@ -59,8 +61,30 @@ def test_rating_only_dataset_supplies_ratings_without_fabricated_written_evidenc
     response = ask(client, headers, target, "What do reviewers complain about?")
     assert response.status_code == 200
     assert response.json()["status"] == "insufficient_evidence"
+    assert response.json()["evidence"] == []
     request = fake_llm.last_request
     assert sorted(r.rating for r in request.reviews) == [1, 5]
     assert supplied_texts(request) == {""}
     assert "never infer reasons or written themes" in request.system_prompt
     assert summary(client, headers, target)["average_rating"] == 3.0
+
+    five_stars = next(
+        row for row in review_rows(client, headers, target) if row["rating"] == 5
+    )
+    fake_llm.respond_with(
+        LLMResponse(
+            ReplyOutcome.ANSWERED,
+            "One reviewer gave five stars.",
+            (UUID(five_stars["id"]),),
+        )
+    )
+    result = ask(client, headers, target, "Did anyone give five stars?")
+    assert result.status_code == 200
+    assert result.json()["evidence"] == [
+        {
+            "review_id": five_stars["id"],
+            "review_text": "",
+            "rating": 5,
+            "review_date": None,
+        }
+    ]

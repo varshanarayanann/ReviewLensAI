@@ -3,6 +3,8 @@ import { ApiError, getQuestionHistory, type QuestionExchangeResponse } from '../
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
+import { SupportingReviews } from './SupportingReviews'
+import { MatchingReviews } from './MatchingReviews'
 
 const outcomeLabels = {
   answered: 'Answered', insufficient_evidence: 'Not enough evidence',
@@ -14,10 +16,11 @@ interface HistoryProps {
   targetId: string
   targetName: string
   token: string
+  filterQuery: string
   onAccessDenied: () => void
 }
 
-export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAccessDenied }: HistoryProps) {
+export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, filterQuery, onAccessDenied }: HistoryProps) {
   const { expireSession } = useAuth()
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -70,6 +73,8 @@ export function QuestionHistory({ apiBaseUrl, targetId, targetName, token, onAcc
               year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
             })}</time> · <span>{outcomeLabels[row.status]}</span></p>
             <p className="workspace-answer">{row.answer ?? MESSAGES.questionHistoryNoReviews}</p>
+            <SupportingReviews answer={row} />
+            <MatchingReviews answer={row} apiBaseUrl={apiBaseUrl} token={token} filterQuery={filterQuery} />
           </li>)}
         </ol>)}
       <div className="saved-review-pagination">

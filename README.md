@@ -105,7 +105,7 @@ Supabase project supplies the database and login sessions.
    `LLM_MODEL` from the same account during the initial Blueprint sync. Use
    `https://api.openai.com/v1` for OpenAI or the provider's own base URL for
    a compatible service. Verify that the
-   release database has the migrations through `0006`; apply any outstanding
+   release database has the migrations through `0010`; apply any outstanding
    migrations in order using the [migration guide](backend/migrations/README.md).
 3. In Netlify’s build environment set `VITE_API_BASE_URL` to the assigned
    Render HTTPS origin, and `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
@@ -119,6 +119,10 @@ Supabase project supplies the database and login sessions.
    question, reload the saved history, and download both exports. Verify the
    analysis is inaccessible to a second account. Record the public frontend URL
    and the deployed revision on #109 after verifying the live workflows.
+
+For the Action Tracker release, follow the [S3-030 migration and verification
+runbook](docs/action-tracker-release.md). It covers the schema checks, same-revision
+deployment, two-account workflow, and existing-feature smoke checks.
 
 The service settings follow the hosts’ documented FastAPI and Vite deployment
 conventions. [Render FastAPI guide](https://render.com/docs/deploy-fastapi) ·
@@ -400,15 +404,17 @@ protected backend APIs; reopening does not initiate ingestion or recreate a targ
 
 Use **View saved reviews** in **Reviews (N)** to load the persisted dataset in
 20-review pages. Numeric ratings, original text, and rating-only entries are
-displayed; long text can be expanded. Reviews load on demand, without fetching
-the whole dataset into the browser. Closing/reopening the viewer reloads from
+displayed, and long text can be expanded. The full browser loads one page on
+demand. Closing or reopening the viewer reloads from
 the backend. Failed review requests have safe retry actions. Switching targets or
 accounts unmounts the viewer and aborts pending requests to avoid showing old data.
 
 Choose **Export reviews as CSV** in the same section to download every saved
-review for the active analysis. The authenticated endpoint
+review for the active analysis, independently of the applied review filters.
+The authenticated endpoint
 `GET /api/targets/{target_id}/reviews/export.csv` returns UTF-8 CSV with columns
-`id` (ReviewLens review ID), `rating`, and `review_text`, ordered by review ID.
+`id` (ReviewLens review ID), `rating`, `review_text`, and `review_date`, ordered
+by review ID. Publication dates use `YYYY-MM-DD` and are blank when unavailable.
 Rating-only rows have a blank text field. An empty analysis produces a file with
 just the column headers. The export preserves quotation marks, commas and line
 breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
@@ -422,11 +428,16 @@ count and average rating, and the outcome of the latest ingestion. The report
 lists every saved question and response in chronological order, with its saved
 timestamp, outcome, and review count at answer time. An analysis with no reviews
 or history can still be exported. The authenticated endpoint is
-`GET /api/targets/{target_id}/export.md`. The current Q&A model stores no
-per-answer review citations. Stored questions and answers appear as literal text
-in the Markdown file. The filename uses the saved analysis name, for example
+`GET /api/targets/{target_id}/export.md`. It includes each exchange's available
+representative supporting reviews in citation order, with saved text, rating,
+and publication date when present. Questions, answers, and review text appear
+as literal text. The filename uses the saved analysis name, for example
 `blue-bottle-mint-plaza-analysis.md`. The report records its export time in UTC,
 separately from the time each answer was saved.
+
+Matching reviews remain available through the workspace and the matching-reviews
+API. The Markdown export uses the representative evidence persisted with the Q&A
+exchange.
 
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.
@@ -476,7 +487,7 @@ without public policies; application access remains through FastAPI only. This
 migration is not applied automatically to an existing/shared database.
 
 The existing `POST /api/targets/{target_id}/questions` automatically saves each
-completed exchange before returning its unchanged response contract. Stored fields
+completed exchange before returning it. Stored fields
 are a stable UUID, target ID, trimmed question, answer, outcome, review count at
 answer time, and UTC creation timestamp. `answered`, `insufficient_evidence`, and
 `out_of_scope` preserve the actual returned text. A direct API request against an
@@ -489,18 +500,15 @@ request idempotency is not implemented.
 
 `GET /api/targets/{target_id}/questions?limit=50&offset=0` returns a JSON array of
 saved exchanges, oldest creation timestamp first, then UUID for stable ties.
-`limit` accepts 1–100 and `offset` is nonnegative. The response includes all stored
-fields above; an owned target with no history returns `[]`. Both endpoints derive
+`limit` accepts 1–100 and `offset` is nonnegative. The response includes the saved
+answer and its available supporting reviews. An owned target with no history
+returns `[]`. Both endpoints derive
 ownership from verified authentication; inaccessible and nonexistent targets share
 404. Creation time records completion/persistence, not the start of a model call.
 
-Answers are stored as historical results, not recomputed when reviews change.
-No review text snapshots or supporting-evidence citations are stored: the current
-model contract supplies no citations, and `review_count` is only an answer-time
-count, not a reproducible dataset snapshot. Saved history is not supplied to the
-model or mixed into another target's context. Deleting a target deletes its
-history atomically. S3-007 covers restoring history in the workspace UI; this story
-provides persistence and the retrieval API; S3-007 below adds history restoration.
+Answers are stored as historical results. `review_count` records the number of
+available reviews at answer time. Saved history stays out of model context.
+Deleting a target deletes its history atomically.
 
 ### Restore Q&A history (S3-007)
 
@@ -527,8 +535,69 @@ the rest of the workspace; 401 expires the session and 403/404 use the same
 unavailable-target state as other protected reads. Reading or retrying history
 never calls the model, and saved exchanges never become AI prompt context.
 
-No new migration is needed beyond S3-006's `0005_create_question_exchanges.sql`,
-which must be installed before this combined backend/frontend is deployed.
+### Supporting reviews in Q&A (S3-013)
+
+Apply `backend/migrations/0009_add_question_evidence_review_ids.sql` after `0008`
+and before deploying this backend. It adds an ordered list of review IDs to the
+saved exchange. Both question endpoints return `evidence` with up to five
+representative reviews for an answered question. The model selects IDs from the
+question's review context. The backend validates them against that context and
+loads the original review text, rating, and optional publication date from the
+owned target. Rating-only records can support rating claims and display with no
+written review. Other outcomes return an empty evidence list.
+
+The workspace displays the supporting reviews under the current answer and its
+saved entry. History resolves the saved IDs against the active dataset. Older
+exchanges and answers whose cited reviews are no longer available still show the
+saved answer. **Save as new analysis** remaps evidence IDs to the copied reviews.
+The saved count and supporting IDs are separate from the full dataset in **View
+saved reviews**. The app verifies source ownership and text fidelity. Evidence
+selection and whether it supports the generated prose still depend on the model.
+
+### Matching reviews for an answer (S3-014)
+
+Apply `backend/migrations/0010_add_question_matching_review_ids.sql` after `0009`
+and before deploying this backend. Q&A still sends the complete authorized
+context within its existing budget. The model reports the reviews it identifies
+as relevant in a separate list of compact, request-local review numbers. The
+backend maps those numbers to persisted IDs and validates them against the active
+context. When the selection includes additional reviews, the matching set includes
+the validated selection and any representative sources the model omitted from it.
+The five-review limit applies to representative evidence. The matching selection
+has no additional size cap within the authorized context.
+
+**View matching reviews** is available on current and saved answers with a
+recorded matching set. The protected
+`GET /api/targets/{target_id}/questions/{question_id}/matching-reviews` endpoint
+returns the selected reviews in saved order, 20 per page by default, with a count
+of the source records still available. The lookup uses the active target and
+owner and reads current review text, ratings, and publication dates. If the
+available set contains only representative sources, it is treated as having no
+additional matches. Older answers have no matching set. **Save as new analysis**
+remaps matching IDs to the copy. **View saved reviews** remains the complete
+persisted dataset. Match selection depends on the model's assessment.
+
+### Filter the active review dataset (S3-016)
+
+In **Filter reviews**, edit the pending minimum or maximum rating and the start
+or end publication date. **Apply filters** updates review browsing, **Cancel**
+restores the applied selections, and **Clear filters** restores the full review
+browser. Applying new filters resets open review browsers to the first page.
+The three-review **Review Preview** is visible when the full browser is closed.
+Applied filters stay in the active workspace and reset on target or account changes.
+
+The existing reviews, reviews summary, and answer matching-reviews GET endpoints
+accept optional `min_rating`, `max_rating`, `start_date`, and `end_date`. Ratings
+are whole stars from 1 to 5, dates use `YYYY-MM-DD`, and both ranges are inclusive.
+Predicates combine with AND and any date boundary excludes undated reviews. The
+server checks ownership and applies the predicates before counting or paginating.
+Invalid or reversed ranges return 422.
+
+The overall workspace summary and newly asked questions use the full dataset.
+Representative supporting reviews remain attached to the saved answer. Browsing
+matching reviews intersects that answer's saved associations with the active
+filters. These reads keep the original answers, review references, and dataset
+intact. This feature uses the existing `reviews.review_date` column.
 
 ### Clear Q&A history (S3-008)
 
@@ -560,9 +629,8 @@ migration or provider call is needed beyond the existing S3-006 schema.
 ## Action Tracker APIs (S3-023 / S3-024)
 
 Varsha's backend portion of the Sprint 3 feature uses the existing `action_items`
-model and migration `0006_create_action_items.sql`. Install migrations through
-0006 before deployment; this API change adds no schema migration or dependency.
-The tracker UI and review-evidence management belong to separate team stories.
+model and migration `0006_create_action_items.sql`. Migration
+`0007_link_action_items_to_reviews.sql` adds the supporting review relationships.
 
 | Method | Endpoint | Result |
 | --- | --- | --- |
@@ -586,10 +654,10 @@ the existing model/migration already use. Responses always return canonical
 filters with `?status=open`, `in_progress`, `done`, or the `resolved` alias.
 
 Responses contain `id`, `target_id`, `title`, `description`, `priority`, `status`,
-`created_at`, and `updated_at` (UTC timestamps). Accepted patches update
+`created_at`, `updated_at` (UTC timestamps), and `supporting_review_ids`. Accepted patches update
 `updated_at` while preserving creation time. An empty owned tracker returns `[]`.
-These response objects can be used directly by the S3-029 interface; action
-generation is manual, with no AI/provider call or review ingestion required.
+The S3-029 interface uses these response objects. Users create action items
+directly from the workspace with no AI/provider call or review ingestion required.
 
 Every operation verifies parent ownership from authenticated identity. Mutations
 also match the action ID to the path's target; another owned target cannot be
@@ -601,13 +669,49 @@ lock the parent to coordinate with analysis deletion and concurrent task writes.
 Successful POST/PATCH responses are serialized after flush and returned only after
 commit; retrying POST can create a second task (no idempotency key is implemented).
 
-**S3-025 integration contract:** The review-link model is not on the inspected
-main baseline (`1cd8bf9`). Its `action_item_id` foreign key must reference
-`action_items.id ON DELETE CASCADE`. Deleting an action then removes only its
-evidence relationships, never the underlying reviews. The action API uses a
-target-scoped SQL DELETE, so it does not depend on ORM relationship cascade
-settings. Tests exercise this FK contract using a temporary relationship table
-in SQLite/PostgreSQL; that fixture is not a production model or migration.
-Do not introduce a competing evidence table from this story. Once S3-025 lands,
-run the same deletion workflow against its real model/migration before claiming
-the complete supporting-evidence feature is integrated.
+S3-025 stores supporting review relationships under the target that owns both
+the action item and the review. The composite database keys enforce that scope
+and prevent duplicate links. Deleting either record removes its links and
+preserves the records at the other end of those links. Refresh keeps links to
+retained reviews. Save As starts the copied analysis with no action items.
+
+### Action item supporting reviews (S3-027)
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/targets/{target_id}/actions/{action_id}/reviews` | 200 with the linked reviews in review ID order, or `[]` for an owned action without links |
+| POST | `/api/targets/{target_id}/actions/{action_id}/reviews` | 200 with the saved action and its `supporting_review_ids` |
+| DELETE | `/api/targets/{target_id}/actions/{action_id}/reviews/{review_id}` | 204 after removing the link. Retrying an absent link also returns 204 for an owned action. |
+
+GET returns the saved review shape, including text, rating, and nullable
+publication date. POST accepts `{"review_ids": ["<review UUID>"]}` and validates
+every ID against the active analysis before saving any new relationship. Repeated
+IDs produce one link per review. All three methods require authentication and a
+target owned by the caller. The action must belong to that target. Unlinking
+preserves the original review and action.
+
+### Action Tracker in the workspace (S3-029)
+
+Open **Action Tracker** in a saved analysis. Use **Add action item** to enter a
+title, an optional description, and a priority. Use **Edit** on an item to change
+its details or set its status to Open, In Progress, or Resolved. **Filter by
+status** filters the saved list. **Delete** asks for confirmation before removing
+the action item and its evidence links. The underlying reviews stay in the analysis.
+
+An open tracker reloads when you switch analyses. Its requests, list, filters,
+and drafts are scoped to the active analysis and authenticated session. The
+`ActionTracker` component offers a per-item `renderSupportingReviews` slot with
+`targetId` and `actionId` for S3-028.
+
+### Manage supporting reviews in the Action Tracker (S3-028)
+
+Select **View supporting reviews** on an action item to load its saved links.
+The panel shows the original review text, rating, and publication date when
+available. **Select supporting reviews** browses the active analysis's full saved
+dataset in pages. Select one or more reviews, then choose **Link selected reviews**.
+Selections carry across pages, and already linked reviews cannot be selected.
+**Unlink review** removes the association and leaves the saved review available.
+
+Only one action's evidence panel opens at a time. Changing the action, analysis,
+or session discards selections and cancels outstanding requests. Reopen the panel
+to load the persisted links from the backend.

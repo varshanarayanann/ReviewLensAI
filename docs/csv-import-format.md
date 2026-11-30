@@ -22,8 +22,9 @@ uploads a `.csv` file by reading its text and sending this JSON, not multipart d
 - Provide a nonempty string containing a CSV header and **1–1,000 data records**.
 - Required column names are exactly **`rating`** and **`review_text`**. Header
   order may vary; duplicate column names and rows with extra unnamed values are
-  rejected. Other named columns are accepted but their metadata is not currently
-  persisted by this importer.
+  rejected. The optional `review_date` column accepts ISO dates or ISO timestamps
+  with a timezone. Timestamp values are converted to UTC calendar dates. Blank or
+  invalid dates are stored as null. Other named columns are accepted.
 - Maximum source size is **1,000,000 UTF-8 bytes**, including any BOM. The JSON
   string also has a 1,000,000-character request limit. JSON overhead is not part
   of the source-byte limit. Normal CSV quoting/parser validity rules apply.
@@ -62,9 +63,10 @@ Client errors must use safe import guidance, never raw parser/database messages.
 ## Source adapter
 
 `app.reviews.csv_source.parse_csv_reviews` reads the supplied source independently
-of the UI and database. It preserves raw text/rating and optional named metadata
-for normalization; current persistence stores text/rating only. Blank column names
-are rejected. Quoted commas, quotes, embedded newlines, and Unicode are supported.
+of the UI and database. It preserves raw text, rating, and named metadata for
+normalization. The importer persists text, rating, and publication date. Blank
+column names are rejected. Quoted commas, quotes, embedded newlines, and Unicode
+are supported.
 Python CSV per-field limits also apply and produce the same safe source error.
 Application code never substitutes fixture or sample reviews.
 

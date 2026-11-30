@@ -45,7 +45,7 @@ it.each([
     label: exportLabel, pendingLabel: 'Exporting reviews…', path: 'reviews/export.csv',
     filename: 'café-reviews.csv', disposition: "attachment; filename=\"analysis-reviews.csv\"; filename*=UTF-8''caf%C3%A9-reviews.csv",
     mime: 'text/csv', failure: MESSAGES.reviewExportFailed,
-    contents: 'id,rating,review_text\r\nreview-a,5,Walking paths\r\n',
+    contents: 'id,rating,review_text,review_date\r\nreview-a,5,Walking paths,2026-11-05\r\n',
   },
   {
     label: 'Export analysis as Markdown', pendingLabel: 'Exporting analysis…', path: 'export.md',
@@ -184,15 +184,22 @@ it('shows an explicit empty dataset for a saved target without reviews', async (
   expect(screen.queryByRole('button', { name: 'View saved reviews' })).not.toBeInTheDocument()
 })
 
-it('paginates persisted reviews and renders rating-only text safely', async () => {
-  const reviews = Array.from({ length: 20 }, (_, index) => ({ ...saved, id: `review-${index}`, review_text: `Review ${index}` }))
-  fetchMock.mockImplementation((url) => url.endsWith('/summary') ? Promise.resolve(json({ ...summary, review_count: 21 }))
-    : url.includes('/reviews?') ? Promise.resolve(json(url.endsWith('offset=0') ? reviews : [{ ...saved, id: 'last', review_text: '' }])) : defaultFetch(url))
+it('paginates persisted reviews and shows dates only when available', async () => {
+  const reviews = Array.from({ length: 20 }, (_, index) => ({ ...saved, id: `review-${index}`, review_text: `Review ${index}`, review_date: null }))
+  const last = { ...saved, id: 'last', review_text: '', review_date: '2026-11-01' }
+  fetchMock.mockImplementation((url) => {
+    if (url.endsWith('/summary')) return Promise.resolve(json({ ...summary, review_count: 21 }))
+    if (url.endsWith('/reviews?limit=20&offset=0')) return Promise.resolve(json(reviews))
+    if (url.endsWith('/reviews?limit=20&offset=20')) return Promise.resolve(json([last]))
+    return defaultFetch(url)
+  })
   show()
   const list = await openReviews()
   expect(within(list).getAllByRole('listitem')).toHaveLength(20)
+  expect(list.querySelector('time')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Next reviews' }))
   expect(await screen.findByText(MESSAGES.ratingOnlyReview)).toBeInTheDocument()
+  expect(screen.getByText('Nov 1, 2026')).toHaveAttribute('datetime', '2026-11-01')
   expect(screen.getByRole('button', { name: 'Next reviews' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: 'Previous reviews' }))
   expect(await screen.findByText('Review 0')).toBeInTheDocument()
@@ -248,6 +255,6 @@ it('renders review text as text, supports expansion, and aborts when hidden', as
   fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
   fireEvent.click(screen.getByRole('button', { name: 'Hide saved reviews' }))
   await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved reviews' })).not.toBeInTheDocument())
-  const request = fetchMock.mock.calls.find(([url]) => url.includes('/reviews?'))!
+  const request = fetchMock.mock.calls.find(([url]) => url.includes('/reviews?limit=20'))!
   expect(request[1]?.signal?.aborted).toBe(true)
 })

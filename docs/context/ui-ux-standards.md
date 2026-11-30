@@ -213,6 +213,18 @@ lines with Show more/Show less for long content. Reopening a saved target reload
 its context, latest ingestion result, and summary; it never starts ingestion.
 Q&A history restoration is a separate story (S3-007).
 
+**S3-029:** The inline **Action Tracker** opens on demand in a saved workspace.
+It uses a status filter, labeled create and edit fields, and the shared delete
+confirmation dialog. An open tracker stays open when switching analyses in the
+same session. Each switch resets its filter, list, and draft and cancels old
+requests. Use Open, In Progress, and Resolved as status labels.
+
+**S3-028:** Each saved action offers **View supporting reviews**. Open one panel
+at a time and use the standard saved-review display for linked and selectable
+reviews, including rating-only entries. Browse the active analysis's saved reviews
+in pages, identify already linked reviews, and announce selection and save status.
+Keep link and unlink errors inside the action's panel.
+
 The analysis workspace's **Switch target** action (S2-017) lists the user's
 other analysis targets by name and source. Selecting a target opens its
 workspace route, which drives the target header, ingestion summary, and Q&A

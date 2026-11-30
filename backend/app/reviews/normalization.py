@@ -9,6 +9,7 @@ in source_metadata for downstream use.
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -27,6 +28,24 @@ class NormalizedReview:
     review_text: str
     rating: int
     source_metadata: Mapping[str, object] = field(default_factory=dict)
+
+    @property
+    def review_date(self) -> date | None:
+        """Read the source's publication day, using UTC for timestamps."""
+        value = self.source_metadata.get("review_date")
+        if not isinstance(value, str):
+            return None
+
+        value = value.strip()
+        try:
+            if "T" not in value:
+                return date.fromisoformat(value)
+            published_at = datetime.fromisoformat(value)
+            if published_at.tzinfo is not None:
+                return published_at.astimezone(UTC).date()
+        except (ValueError, OverflowError):
+            return None
+        return None
 
 
 @dataclass(frozen=True)

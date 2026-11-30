@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from app.analysis_export import write_analysis_markdown
+from app.api.review_filters import get_review_filters
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
@@ -24,6 +25,7 @@ from app.models import ActionItem, ActionItemReview, AnalysisTarget, QuestionExc
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
 from app.reviews.export import write_review_csv
+from app.reviews.filters import review_filter_conditions
 from app.reviews.google_maps import ApifyReviewSource, ReviewCollectionError
 from app.reviews.normalization import normalize_reviews
 from app.schemas import target_list
@@ -34,7 +36,7 @@ from app.schemas.analysis_target import (
     AnalysisTargetUpdate,
 )
 from app.schemas.ingestion_result import IngestionResult
-from app.schemas.review import ReviewResponse
+from app.schemas.review import ReviewFilters, ReviewResponse
 from app.schemas.review_summary import ReviewSummary
 
 router = APIRouter(prefix="/api/targets", dependencies=[Depends(get_current_user)])
@@ -105,6 +107,7 @@ def copy_target(
         reviews = db.scalars(
             select(Review).where(Review.target_id == source.id).order_by(Review.id)
         ).all()
+        review_ids: dict[str, str] = {}
         if reviews:
             run = IngestionRun(
                 target_id=copy.id,
@@ -115,12 +118,16 @@ def copy_target(
             db.add(run)
             db.flush()
             for review in reviews:
+                new_id = uuid4()
+                review_ids[str(review.id)] = str(new_id)
                 db.add(
                     Review(
+                        id=new_id,
                         target_id=copy.id,
                         run_id=run.id,
                         review_text=review.review_text,
                         rating=review.rating,
+                        review_date=review.review_date,
                     )
                 )
 
@@ -136,6 +143,16 @@ def copy_target(
                     answer=exchange.answer,
                     status=exchange.status,
                     review_count=exchange.review_count,
+                    evidence_review_ids=[
+                        review_ids[review_id]
+                        for review_id in exchange.evidence_review_ids
+                        if review_id in review_ids
+                    ],
+                    matching_review_ids=[
+                        review_ids[review_id]
+                        for review_id in exchange.matching_review_ids
+                        if review_id in review_ids
+                    ],
                     created_at=exchange.created_at,
                 )
             )
@@ -216,13 +233,14 @@ def list_reviews(
     target_id: UUID,
     limit: int = fastapi.Query(default=50, ge=1, le=100),
     offset: int = fastapi.Query(default=0, ge=0),
+    filters: ReviewFilters = Depends(get_review_filters),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     target = owned(target_id, user, db)
     return db.scalars(
         select(Review)
-        .where(Review.target_id == target.id)
+        .where(Review.target_id == target.id, *review_filter_conditions(filters))
         .order_by(Review.id)
         .limit(limit)
         .offset(offset)
@@ -303,13 +321,14 @@ def export_analysis(
 @router.get("/{target_id}/reviews/summary", response_model=ReviewSummary)
 def review_summary(
     target_id: UUID,
+    filters: ReviewFilters = Depends(get_review_filters),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     target = owned(target_id, user, db)
     review_count, average_rating = db.execute(
         select(func.count(Review.id), func.avg(Review.rating)).where(
-            Review.target_id == target.id
+            Review.target_id == target.id, *review_filter_conditions(filters)
         )
     ).one()
     return ReviewSummary(
@@ -442,6 +461,7 @@ def persist_ingestion(
                 run_id=run_id,
                 review_text=review.review_text,
                 rating=review.rating,
+                review_date=review.review_date,
             )
             for review in normalized.reviews
         ]

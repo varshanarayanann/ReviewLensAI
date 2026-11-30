@@ -16,6 +16,7 @@ from app.schemas.action_item import (
     ActionItemRead,
     ActionItemUpdate,
 )
+from app.schemas.review import ReviewResponse
 
 router = APIRouter(prefix="/api/targets/{target_id}/actions")
 logger = logging.getLogger(__name__)
@@ -74,6 +75,19 @@ def update_action(
 ):
     try:
         return service.update_action(db, UUID(user.id), target_id, action_id, body)
+    except (service.ActionNotFoundError, SQLAlchemyError) as exc:
+        failure(db, target_id, exc)
+
+
+@router.get("/{action_id}/reviews", response_model=list[ReviewResponse])
+def list_review_evidence(
+    target_id: UUID,
+    action_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return service.list_review_evidence(db, UUID(user.id), target_id, action_id)
     except (service.ActionNotFoundError, SQLAlchemyError) as exc:
         failure(db, target_id, exc)
 

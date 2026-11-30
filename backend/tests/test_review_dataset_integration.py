@@ -158,6 +158,47 @@ def test_uploaded_csv_is_retrievable_as_the_persisted_dataset(
     assert stored == result["persisted_count"]
 
 
+def test_reviews_paginate_the_entire_target_dataset_across_ingestion_runs(
+    client, database, as_user
+):
+    owner = as_user()
+    target = create_target(client, owner, "Busy store")
+    for start, stop in ((0, 50), (50, 125)):
+        csv_rows = "\n".join(f"5,Review {index}" for index in range(start, stop))
+        result = ingest(client, owner, target, f"rating,review_text\n{csv_rows}")
+        assert result["persisted_count"] == stop - start
+
+    other_target = create_target(client, as_user(USER_B_ID), "Other store")
+    ingest(client, as_user(USER_B_ID), other_target, SERVICE_CSV)
+    with Session(database) as db:
+        expected_ids = db.scalars(
+            select(Review.id)
+            .where(Review.target_id == UUID(target))
+            .order_by(Review.id)
+        ).all()
+
+    endpoint = f"/api/targets/{target}/reviews"
+    listed_ids = []
+    for offset in range(0, 141, 20):
+        response = client.get(
+            endpoint, headers=owner, params={"limit": 20, "offset": offset}
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == max(0, min(20, 125 - offset))
+        listed_ids.extend(UUID(row["id"]) for row in response.json())
+
+    assert len(expected_ids) == 125
+    assert listed_ids == expected_ids
+    assert summary(client, owner, target)["review_count"] == len(listed_ids)
+    assert client.get(endpoint, params={"offset": 20}).status_code == 401
+    assert (
+        client.get(
+            endpoint, headers=as_user(USER_B_ID), params={"offset": 20}
+        ).status_code
+        == 404
+    )
+
+
 def test_switching_targets_returns_only_the_selected_dataset(client, as_user):
     owner = as_user()
     battery = create_target(client, owner, "Phone store")

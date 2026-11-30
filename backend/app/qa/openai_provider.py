@@ -15,7 +15,7 @@ from app.qa.reply import parse_model_reply
 MODEL = "gpt-5.6-terra"
 MAX_INPUT_TOKEN_BUDGET = 800_000
 INPUT_TOKEN_OVERHEAD_RESERVE = 10_000
-MAX_OUTPUT_TOKENS = 2048
+MAX_OUTPUT_TOKENS = 4096
 TIMEOUT_SECONDS = 30
 
 
@@ -36,8 +36,13 @@ class OpenAIReviewLLM:
             {
                 "question": request.question,
                 "reviews": [
-                    {"rating": review.rating, "text": review.text}
-                    for review in request.reviews
+                    {
+                        "review_number": number,
+                        "review_id": str(review.review_id),
+                        "rating": review.rating,
+                        "text": review.text,
+                    }
+                    for number, review in enumerate(request.reviews, start=1)
                 ],
             },
             ensure_ascii=False,
@@ -62,9 +67,13 @@ class OpenAIReviewLLM:
         except APIError:
             raise LLMUnavailableError("LLM provider request failed.") from None
 
+        if getattr(response, "status", None) == "incomplete":
+            raise LLMUnavailableError("LLM provider returned an incomplete response.")
         if not isinstance(response.output_text, str):
             raise LLMUnavailableError("LLM provider returned no text.")
-        return parse_model_reply(response.output_text)
+        return parse_model_reply(
+            response.output_text, tuple(review.review_id for review in request.reviews)
+        )
 
 
 def configured_client(settings: Settings) -> OpenAIReviewLLM:

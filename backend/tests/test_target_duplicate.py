@@ -59,7 +59,12 @@ def test_save_as_creates_independent_copy_with_reviews_and_qa(
 ):
     owner, target = source_targets[0]
     source = client.get(f"/api/targets/{target}", headers=owner).json()
-    seed_reviews(client, owner, target)
+    seed_reviews(
+        client,
+        owner,
+        target,
+        "rating,review_text,review_date\n5,Great coffee,2026-10-31\n3,Long wait,",
+    )
     seed_qa(database, target)
     source_history = client.get(
         f"/api/targets/{target}/questions", headers=owner
@@ -81,11 +86,16 @@ def test_save_as_creates_independent_copy_with_reviews_and_qa(
 
     copy_id = body["id"]
     copy_reviews = client.get(f"/api/targets/{copy_id}/reviews", headers=owner).json()
-    assert len(copy_reviews) == len(source_reviews) == 1
-    assert copy_reviews[0]["id"] != source_reviews[0]["id"]
-    assert copy_reviews[0]["review_text"] == source_reviews[0]["review_text"]
-    assert copy_reviews[0]["rating"] == source_reviews[0]["rating"]
-    assert copy_reviews[0]["target_id"] == copy_id
+    assert len(copy_reviews) == len(source_reviews) == 2
+    assert {row["id"] for row in copy_reviews}.isdisjoint(
+        row["id"] for row in source_reviews
+    )
+    assert {row["target_id"] for row in copy_reviews} == {copy_id}
+    expected = {("Great coffee", 5, "2026-10-31"), ("Long wait", 3, None)}
+    for reviews in (source_reviews, copy_reviews):
+        assert {
+            (row["review_text"], row["rating"], row["review_date"]) for row in reviews
+        } == expected
 
     copy_history = client.get(f"/api/targets/{copy_id}/questions", headers=owner).json()
     assert len(copy_history) == 1
@@ -93,6 +103,7 @@ def test_save_as_creates_independent_copy_with_reviews_and_qa(
     assert copy_history[0]["question"] == source_history[0]["question"]
     assert copy_history[0]["answer"] == source_history[0]["answer"]
     assert copy_history[0]["target_id"] == copy_id
+    assert copy_history[0]["evidence"] == source_history[0]["evidence"] == []
     assert (
         client.get(f"/api/targets/{target}/questions", headers=owner).json()
         == source_history
@@ -104,7 +115,7 @@ def test_save_as_creates_independent_copy_with_reviews_and_qa(
 
     after = stored_rows(database)
     assert len(after["analysis_targets"]) == len(before["analysis_targets"]) + 1
-    assert len(after["reviews"]) == len(before["reviews"]) + 1
+    assert len(after["reviews"]) == len(before["reviews"]) + 2
     assert len(after["ingestion_runs"]) == len(before["ingestion_runs"]) + 1
 
 

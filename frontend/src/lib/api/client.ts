@@ -1,3 +1,5 @@
+import { MESSAGES } from '../messages'
+
 export interface HealthResponse {
   status: string
 }
@@ -33,17 +35,26 @@ export interface ReviewSummaryResponse {
   average_rating: number | null
 }
 
-export interface PersistedReviewResponse {
+export interface ReviewContent {
+  review_text: string
+  rating: number
+  review_date?: string | null
+}
+
+export interface PersistedReviewResponse extends ReviewContent {
   id: string
   target_id: string
   run_id: string
-  review_text: string
-  rating: number
 }
 
-export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal) {
+export interface ReviewEvidenceResponse extends ReviewContent {
+  review_id: string
+}
+
+export function getSavedReviews(base: string, targetId: string, token: string, offset: number, signal: AbortSignal, filterQuery = '', limit = 20) {
+  const query = `limit=${limit}&offset=${offset}${filterQuery ? `&${filterQuery}` : ''}`
   return targetRequest<PersistedReviewResponse[]>(
-    base, `/${encodeURIComponent(targetId)}/reviews?limit=20&offset=${offset}`, token, undefined, signal,
+    base, `/${encodeURIComponent(targetId)}/reviews?${query}`, token, undefined, signal,
   )
 }
 
@@ -76,10 +87,28 @@ export async function downloadTargetExport(base: string, targetId: string, token
 }
 
 export interface ReviewAnswerResponse {
+  id?: string
   target_id: string
   status: 'answered' | 'insufficient_evidence' | 'out_of_scope' | 'no_reviews'
   answer: string | null
   review_count: number
+  evidence?: ReviewEvidenceResponse[]
+  has_matching_reviews?: boolean
+}
+
+export const MATCHING_REVIEW_PAGE_SIZE = 20
+
+export interface MatchingReviewPage {
+  reviews: ReviewEvidenceResponse[]
+  total: number
+}
+
+export function getMatchingReviews(base: string, targetId: string, questionId: string, token: string, offset: number, signal: AbortSignal, filterQuery = '') {
+  const path = `/${encodeURIComponent(targetId)}/questions/${encodeURIComponent(questionId)}/matching-reviews`
+  const query = `limit=${MATCHING_REVIEW_PAGE_SIZE}&offset=${offset}${filterQuery ? `&${filterQuery}` : ''}`
+  return targetRequest<MatchingReviewPage>(
+    base, `${path}?${query}`, token, undefined, signal,
+  )
 }
 
 export interface QuestionExchangeResponse extends ReviewAnswerResponse {
@@ -114,9 +143,10 @@ export async function getWorkspace(base: string, targetId: string, token: string
   return { target, result }
 }
 
-export function getReviewSummary(base: string, targetId: string, token: string) {
+export function getReviewSummary(base: string, targetId: string, token: string, filterQuery = '', signal?: AbortSignal) {
+  const path = `/${encodeURIComponent(targetId)}/reviews/summary`
   return targetRequest<ReviewSummaryResponse>(
-    base, `/${encodeURIComponent(targetId)}/reviews/summary`, token,
+    base, filterQuery ? `${path}?${filterQuery}` : path, token, undefined, signal,
   )
 }
 
@@ -217,6 +247,103 @@ export class ApiError extends Error {
   }
 }
 
+export type ActionItemStatus = 'open' | 'in_progress' | 'done'
+export type ActionItemPriority = 'low' | 'medium' | 'high'
+
+export interface ActionItemDetails {
+  title: string
+  description: string | null
+  priority: ActionItemPriority
+}
+
+export type ActionItemUpdate = Partial<ActionItemDetails & { status: ActionItemStatus }>
+
+export interface ActionItemResponse extends ActionItemDetails {
+  id: string
+  target_id: string
+  status: ActionItemStatus
+  created_at: string
+  updated_at: string
+  supporting_review_ids: string[]
+}
+
+const actionFieldMessages = {
+  title: MESSAGES.actionTitleInvalid,
+  description: MESSAGES.actionDescriptionInvalid,
+  priority: MESSAGES.actionPriorityInvalid,
+  status: MESSAGES.actionStatusInvalid,
+}
+
+export type ActionItemFieldErrors = Partial<Record<keyof typeof actionFieldMessages, string>>
+
+export class ActionItemValidationError extends ApiError {
+  readonly fields: ActionItemFieldErrors
+
+  constructor(fields: ActionItemFieldErrors) {
+    super(422)
+    this.fields = fields
+  }
+}
+
+function actionItemsPath(targetId: string, actionId?: string) {
+  const path = `/${encodeURIComponent(targetId)}/actions`
+  return actionId === undefined ? path : `${path}/${encodeURIComponent(actionId)}`
+}
+
+export function getActionItems(base: string, targetId: string, token: string, status: ActionItemStatus | '', signal: AbortSignal) {
+  const path = actionItemsPath(targetId)
+  return targetRequest<ActionItemResponse[]>(base, status ? `${path}?status=${status}` : path, token, undefined, signal)
+}
+
+async function saveActionItem(base: string, path: string, token: string, method: 'POST' | 'PATCH', body: ActionItemDetails | ActionItemUpdate, signal: AbortSignal): Promise<ActionItemResponse> {
+  const response = await fetchTarget(base, path, token, method, body, signal)
+  if (response.status === 422) {
+    const validation = await response.json().catch(() => null) as { detail?: { loc?: unknown }[] } | null
+    const fields: ActionItemFieldErrors = {}
+    for (const issue of Array.isArray(validation?.detail) ? validation.detail : []) {
+      const [source, field] = Array.isArray(issue?.loc) ? issue.loc : []
+      if (source === 'body' && typeof field === 'string' && Object.hasOwn(actionFieldMessages, field)) {
+        const name = field as keyof typeof actionFieldMessages
+        fields[name] = actionFieldMessages[name]
+      }
+    }
+    throw new ActionItemValidationError(fields)
+  }
+  if (!response.ok) throw new ApiError(response.status)
+  return response.json() as Promise<ActionItemResponse>
+}
+
+export function createActionItem(base: string, targetId: string, token: string, details: ActionItemDetails, signal: AbortSignal) {
+  return saveActionItem(base, actionItemsPath(targetId), token, 'POST', details, signal)
+}
+
+export function updateActionItem(base: string, targetId: string, token: string, actionId: string, patch: ActionItemUpdate, signal: AbortSignal) {
+  return saveActionItem(base, actionItemsPath(targetId, actionId), token, 'PATCH', patch, signal)
+}
+
+export async function deleteActionItem(base: string, targetId: string, token: string, actionId: string, signal: AbortSignal) {
+  const response = await fetchTarget(base, actionItemsPath(targetId, actionId), token, 'DELETE', undefined, signal)
+  if (!response.ok) throw new ApiError(response.status)
+}
+
+function actionReviewsPath(targetId: string, actionId: string) {
+  return `${actionItemsPath(targetId, actionId)}/reviews`
+}
+
+export function getActionSupportingReviews(base: string, targetId: string, token: string, actionId: string, signal: AbortSignal) {
+  return targetRequest<PersistedReviewResponse[]>(base, actionReviewsPath(targetId, actionId), token, undefined, signal)
+}
+
+export function linkActionReviews(base: string, targetId: string, token: string, actionId: string, reviewIds: string[], signal: AbortSignal) {
+  return targetRequest<ActionItemResponse>(base, actionReviewsPath(targetId, actionId), token, { review_ids: reviewIds }, signal)
+}
+
+export async function unlinkActionReview(base: string, targetId: string, token: string, actionId: string, reviewId: string, signal: AbortSignal) {
+  const path = `${actionReviewsPath(targetId, actionId)}/${encodeURIComponent(reviewId)}`
+  const response = await fetchTarget(base, path, token, 'DELETE', undefined, signal)
+  if (!response.ok) throw new ApiError(response.status)
+}
+
 export async function getHealth(apiBaseUrl: string): Promise<HealthResponse> {
   const response = await fetch(`${apiBaseUrl}/api/health`)
   if (!response.ok) {
@@ -238,13 +365,17 @@ export async function getCurrentUser(
   return (await response.json()) as CurrentUserResponse
 }
 
-export async function targetRequest<T>(base: string, path: string, token: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${base}/api/targets${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
+function fetchTarget(base: string, path: string, token: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown, signal?: AbortSignal) {
+  return fetch(`${base}/api/targets${path}`, {
+    method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
+}
+
+export async function targetRequest<T>(base: string, path: string, token: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetchTarget(base, path, token, body === undefined ? 'GET' : 'POST', body, signal)
   if (!response.ok) throw new ApiError(response.status)
   return response.json() as Promise<T>
 }

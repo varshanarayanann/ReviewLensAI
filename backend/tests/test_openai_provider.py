@@ -50,8 +50,17 @@ def make_request() -> LLMRequest:
 def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    request = make_request()
+    first, second = request.reviews
     responses = FakeResponses(
-        '{"outcome":"answered","answer":"Reviewers praise the friendly staff."}'
+        json.dumps(
+            {
+                "outcome": "answered",
+                "answer": "Reviewers praise the friendly staff.",
+                "evidence_review_ids": [str(first.review_id)],
+                "matching_review_numbers": [2, 1],
+            }
+        )
     )
     client_options = {}
 
@@ -65,7 +74,7 @@ def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
         make_client,
     )
 
-    answer = openai_provider.OpenAIReviewLLM("test-key").complete(make_request())
+    answer = openai_provider.OpenAIReviewLLM("test-key").complete(request)
 
     assert client_options == {
         "api_key": "test-key",
@@ -83,12 +92,40 @@ def test_openai_adapter_sends_question_and_reviews_as_json_and_parses_reply(
     assert json.loads(sent["input"].split("\n", 1)[1]) == {
         "question": "What do customers like?",
         "reviews": [
-            {"rating": 5, "text": "The staff were friendly."},
-            {"rating": 2, "text": "The wait was too long."},
+            {
+                "review_number": 1,
+                "review_id": str(first.review_id),
+                "rating": 5,
+                "text": "The staff were friendly.",
+            },
+            {
+                "review_number": 2,
+                "review_id": str(second.review_id),
+                "rating": 2,
+                "text": "The wait was too long.",
+            },
         ],
     }
     assert answer.outcome is ReplyOutcome.ANSWERED
     assert answer.text == "Reviewers praise the friendly staff."
+    assert answer.evidence_review_ids == (first.review_id,)
+    assert answer.matching_review_ids == (second.review_id, first.review_id)
+
+
+def test_incomplete_provider_response_is_rejected_even_if_json_is_valid(monkeypatch):
+    result = SimpleNamespace(
+        status="incomplete",
+        output_text='{"outcome":"answered","answer":"A partial selection."}',
+    )
+    monkeypatch.setattr(
+        openai_provider,
+        "OpenAI",
+        lambda **kwargs: SimpleNamespace(
+            responses=SimpleNamespace(create=lambda **kwargs: result)
+        ),
+    )
+    with pytest.raises(LLMUnavailableError, match="incomplete response"):
+        openai_provider.OpenAIReviewLLM("test-key").complete(make_request())
 
 
 def test_adapter_uses_configured_compatible_provider(

@@ -11,6 +11,7 @@ from app.schemas.action_item import (
     ActionItemRead,
     ActionItemUpdate,
 )
+from app.schemas.review import ReviewResponse
 
 
 class ActionNotFoundError(Exception):
@@ -82,6 +83,33 @@ def update_action(
         setattr(item, key, value)
     item.updated_at = datetime.now(UTC)
     return save_action(db, item)
+
+
+def list_review_evidence(
+    db: Session, owner_id: UUID, target_id: UUID, action_id: UUID
+) -> list[ReviewResponse]:
+    query = (
+        select(Review)
+        .select_from(ActionItem)
+        .join(AnalysisTarget, ActionItem.target_id == AnalysisTarget.id)
+        .outerjoin(ActionItem.review_evidence)
+        .outerjoin(ActionItemReview.review)
+        .where(
+            ActionItem.id == action_id,
+            ActionItem.target_id == target_id,
+            AnalysisTarget.owner_id == owner_id,
+        )
+        .order_by(Review.id)
+    )
+    reviews = db.scalars(query).all()
+    # An owned action without links produces one row with a null review.
+    if not reviews:
+        raise ActionNotFoundError
+    return [
+        ReviewResponse.model_validate(review)
+        for review in reviews
+        if review is not None
+    ]
 
 
 def add_review_evidence(

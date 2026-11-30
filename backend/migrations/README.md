@@ -26,3 +26,15 @@ Migration `0006_create_action_items.sql` adds analysis-owned action items with
 title, optional description, priority, status, timestamps, cascade delete with
 the parent AnalysisTarget, and RLS without public policies. New rows default to
 `open` status and `medium` priority. Apply it before deploying action-item APIs.
+
+Migration `0007_link_action_items_to_reviews.sql` adds many-to-many action-item
+evidence links. Each link stores the shared target ID and uses composite foreign
+keys to prevent linking a review from another analysis. Its composite primary
+key prevents duplicate links; deleting an action or review removes links only.
+RLS is enabled without public policies.
+
+Migration `0007_link_action_items_to_reviews.sql` adds many-to-many action-item
+evidence links. Each link stores the shared target ID and uses composite foreign
+keys to prevent linking a review from another analysis. Its composite primary
+key prevents duplicate links; deleting an action or review removes links only.
+RLS is enabled without public policies.

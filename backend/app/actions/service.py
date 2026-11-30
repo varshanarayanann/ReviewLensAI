@@ -2,10 +2,15 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.models import ActionItem, AnalysisTarget
-from app.schemas.action_item import ActionItemCreate, ActionItemRead, ActionItemUpdate
+from app.models import ActionItem, ActionItemReview, AnalysisTarget
+from app.models.ingestion import Review
+from app.schemas.action_item import (
+    ActionItemCreate,
+    ActionItemRead,
+    ActionItemUpdate,
+)
 
 
 class ActionNotFoundError(Exception):
@@ -30,6 +35,7 @@ def list_actions(
     authorize_target(db, owner_id, target_id)
     query = (
         select(ActionItem)
+        .options(selectinload(ActionItem.review_evidence))
         .join(AnalysisTarget, ActionItem.target_id == AnalysisTarget.id)
         .where(ActionItem.target_id == target_id, AnalysisTarget.owner_id == owner_id)
         .order_by(ActionItem.created_at, ActionItem.id)
@@ -78,6 +84,64 @@ def update_action(
     return save_action(db, item)
 
 
+def add_review_evidence(
+    db: Session,
+    owner_id: UUID,
+    target_id: UUID,
+    action_id: UUID,
+    review_ids: list[UUID],
+) -> ActionItemRead:
+    item = owned_action(db, owner_id, target_id, action_id)
+    requested_ids = set(review_ids)
+    valid_ids = set(
+        db.scalars(
+            select(Review.id).where(
+                Review.target_id == target_id,
+                Review.id.in_(requested_ids),
+            )
+        ).all()
+    )
+    if requested_ids != valid_ids:
+        raise ActionNotFoundError
+
+    existing_ids = set(
+        db.scalars(
+            select(ActionItemReview.review_id).where(
+                ActionItemReview.action_item_id == item.id
+            )
+        ).all()
+    )
+    for review_id in requested_ids - existing_ids:
+        db.add(
+            ActionItemReview(
+                action_item_id=item.id,
+                review_id=review_id,
+                target_id=target_id,
+            )
+        )
+    db.flush()
+    result = ActionItemRead.model_validate(item)
+    db.commit()
+    return result
+
+
+def remove_review_evidence(
+    db: Session,
+    owner_id: UUID,
+    target_id: UUID,
+    action_id: UUID,
+    review_id: UUID,
+) -> None:
+    item = owned_action(db, owner_id, target_id, action_id)
+    db.execute(
+        delete(ActionItemReview).where(
+            ActionItemReview.action_item_id == item.id,
+            ActionItemReview.review_id == review_id,
+        )
+    )
+    db.commit()
+
+
 def save_action(db: Session, item: ActionItem) -> ActionItemRead:
     db.flush()
     result = ActionItemRead.model_validate(item)
@@ -89,7 +153,9 @@ def delete_action(
     db: Session, owner_id: UUID, target_id: UUID, action_id: UUID
 ) -> None:
     item = owned_action(db, owner_id, target_id, action_id)
-    # S3-025 evidence links must FK-cascade from action_items, never delete reviews.
+    db.execute(
+        delete(ActionItemReview).where(ActionItemReview.action_item_id == item.id)
+    )
     db.execute(
         delete(ActionItem).where(
             ActionItem.id == item.id, ActionItem.target_id == target_id

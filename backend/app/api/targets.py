@@ -20,7 +20,7 @@ from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
 from app.export_names import ExportSuffix, export_disposition
-from app.models import ActionItem, AnalysisTarget, QuestionExchange
+from app.models import ActionItem, ActionItemReview, AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
 from app.reviews.csv_source import ReviewSourceError, parse_csv_reviews
 from app.reviews.export import write_review_csv
@@ -188,6 +188,9 @@ def delete_target(
             )
         db.execute(
             delete(QuestionExchange).where(QuestionExchange.target_id == target_id)
+        )
+        db.execute(
+            delete(ActionItemReview).where(ActionItemReview.target_id == target_id)
         )
         db.execute(delete(ActionItem).where(ActionItem.target_id == target_id))
         db.execute(delete(Review).where(Review.target_id == target_id))

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -8,13 +9,17 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+
+if TYPE_CHECKING:
+    from app.models.ingestion import ActionItemReview
 
 ACTION_ITEM_STATUSES = ("open", "in_progress", "done")
 ACTION_ITEM_PRIORITIES = ("low", "medium", "high")
@@ -37,6 +42,7 @@ class ActionItem(Base):
             "priority IN ('low', 'medium', 'high')",
             name="action_items_priority_check",
         ),
+        UniqueConstraint("id", "target_id", name="action_items_id_target_unique"),
         Index("action_items_target_created_idx", "target_id", "created_at", "id"),
     )
 
@@ -72,3 +78,12 @@ class ActionItem(Base):
         server_default=func.now(),
         onupdate=lambda: datetime.now(UTC),
     )
+    review_evidence: Mapped[list["ActionItemReview"]] = relationship(
+        back_populates="action_item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    @property
+    def supporting_review_ids(self) -> list[UUID]:
+        return [evidence.review_id for evidence in self.review_evidence]

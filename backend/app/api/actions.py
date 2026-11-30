@@ -10,7 +10,12 @@ from app.actions import service
 from app.auth.dependencies import get_current_user
 from app.auth.tokens import CurrentUser
 from app.db import get_db
-from app.schemas.action_item import ActionItemCreate, ActionItemRead, ActionItemUpdate
+from app.schemas.action_item import (
+    ActionItemCreate,
+    ActionItemEvidenceCreate,
+    ActionItemRead,
+    ActionItemUpdate,
+)
 
 router = APIRouter(prefix="/api/targets/{target_id}/actions")
 logger = logging.getLogger(__name__)
@@ -71,6 +76,39 @@ def update_action(
         return service.update_action(db, UUID(user.id), target_id, action_id, body)
     except (service.ActionNotFoundError, SQLAlchemyError) as exc:
         failure(db, target_id, exc)
+
+
+@router.post("/{action_id}/reviews", response_model=ActionItemRead)
+def add_review_evidence(
+    target_id: UUID,
+    action_id: UUID,
+    body: ActionItemEvidenceCreate,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return service.add_review_evidence(
+            db, UUID(user.id), target_id, action_id, body.review_ids
+        )
+    except (service.ActionNotFoundError, SQLAlchemyError) as exc:
+        failure(db, target_id, exc)
+
+
+@router.delete("/{action_id}/reviews/{review_id}", status_code=204)
+def remove_review_evidence(
+    target_id: UUID,
+    action_id: UUID,
+    review_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        service.remove_review_evidence(
+            db, UUID(user.id), target_id, action_id, review_id
+        )
+    except (service.ActionNotFoundError, SQLAlchemyError) as exc:
+        failure(db, target_id, exc)
+    return Response(status_code=204)
 
 
 @router.delete("/{action_id}", status_code=204)

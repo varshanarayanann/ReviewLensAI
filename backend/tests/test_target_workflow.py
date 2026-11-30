@@ -14,6 +14,13 @@ from app.models.ingestion import IngestionRun, Review
 from tests.conftest import USER_A_ID
 
 USER_B_ID = "22222222-2222-4222-8222-222222222222"
+ACTION_LINK_MIGRATION = "0007_link_action_items_to_reviews.sql"
+
+
+def apply_postgres_migrations(connection, *, after="", through="9999"):
+    for migration in sorted((Path(__file__).parents[1] / "migrations").glob("*.sql")):
+        if after < migration.name <= through:
+            connection.exec_driver_sql(migration.read_text())
 
 
 @pytest.fixture(params=["sqlite", "postgres"])
@@ -23,7 +30,7 @@ def database(client, request):
     engine = None
     database_name = "reviewlens_test_" + uuid4().hex
     try:
-        if request.param == "postgres":
+        if request.param in {"postgres", "postgres-0007"}:
             url = os.environ.get("TEST_POSTGRES_URL")
             if not url:
                 pytest.skip("Set TEST_POSTGRES_URL to a disposable PostgreSQL server")
@@ -37,10 +44,10 @@ def database(client, request):
                 connection.exec_driver_sql(
                     "CREATE TABLE auth.users (id UUID PRIMARY KEY)"
                 )
-                for migration in sorted(
-                    (Path(__file__).parents[1] / "migrations").glob("*.sql")
-                ):
-                    connection.exec_driver_sql(migration.read_text())
+                if request.param == "postgres-0007":
+                    apply_postgres_migrations(connection, through=ACTION_LINK_MIGRATION)
+                else:
+                    apply_postgres_migrations(connection)
                 connection.execute(users.insert().values(id=UUID(USER_A_ID)))
         else:
             engine = create_engine(
@@ -68,6 +75,85 @@ def database(client, request):
             with admin.connect() as connection:
                 connection.exec_driver_sql(f'DROP DATABASE IF EXISTS "{database_name}"')
             admin.dispose()
+
+
+@pytest.mark.parametrize("database", ["postgres-0007"], indirect=True)
+def test_upgrade_from_action_link_migration_preserves_persisted_data(database):
+    with database.begin() as connection:
+        target_id = connection.execute(
+            text("""
+                INSERT INTO analysis_targets (owner_id, name, platform, source_url)
+                VALUES (:owner, 'Cafe', 'google_maps', 'https://google.com/maps/place/X')
+                RETURNING id
+            """),
+            {"owner": UUID(USER_A_ID)},
+        ).scalar_one()
+        connection.execute(
+            text("""
+                WITH run AS (
+                    INSERT INTO ingestion_runs (id, target_id, state, persisted_count)
+                    VALUES (gen_random_uuid(), :target, 'succeeded', 1) RETURNING id
+                ), review AS (
+                    INSERT INTO reviews (id, target_id, run_id, review_text, rating)
+                    SELECT gen_random_uuid(), :target, id, 'Cold coffee', 2 FROM run
+                    RETURNING id
+                ), action AS (
+                    INSERT INTO action_items (target_id, title, status)
+                    VALUES (:target, 'Improve coffee', 'in_progress') RETURNING id
+                )
+                INSERT INTO action_item_reviews (action_item_id, review_id, target_id)
+                SELECT action.id, review.id, :target FROM action CROSS JOIN review
+            """),
+            {"target": target_id},
+        )
+        connection.execute(
+            text("""
+                INSERT INTO question_exchanges
+                    (target_id, question, answer, status, review_count)
+                VALUES (:target, 'How is the coffee?', 'It was cold.', 'answered', 1)
+            """),
+            {"target": target_id},
+        )
+
+    with database.begin() as connection:
+        apply_postgres_migrations(connection, after=ACTION_LINK_MIGRATION)
+        rows = connection.exec_driver_sql("""
+            SELECT a.title, a.status, r.review_text, r.rating, r.review_date,
+                   q.answer, q.evidence_review_ids, q.matching_review_ids
+            FROM action_item_reviews AS link
+            JOIN action_items AS a ON a.id = link.action_item_id
+            JOIN reviews AS r ON r.id = link.review_id
+            JOIN question_exchanges AS q ON q.target_id = link.target_id
+        """).all()
+        assert rows == [
+            (
+                "Improve coffee",
+                "in_progress",
+                "Cold coffee",
+                2,
+                None,
+                "It was cold.",
+                [],
+                [],
+            )
+        ]
+        assert (
+            connection.exec_driver_sql("""
+            SELECT relrowsecurity FROM pg_class
+            WHERE oid = 'action_item_reviews'::regclass
+        """).scalar_one()
+            is True
+        )
+        connection.exec_driver_sql("DELETE FROM action_items")
+        assert (
+            connection.exec_driver_sql(
+                "SELECT count(*) FROM action_item_reviews"
+            ).scalar_one()
+            == 0
+        )
+        assert (
+            connection.exec_driver_sql("SELECT count(*) FROM reviews").scalar_one() == 1
+        )
 
 
 def test_created_records_belong_to_verified_subject(client, make_token, database):

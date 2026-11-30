@@ -3,6 +3,7 @@ import { ApiError, getReviewSummary, getSavedReviews, type PersistedReviewRespon
 import { useAuth } from '../../lib/auth/AuthContext'
 import { MESSAGES } from '../../lib/messages'
 import { Alert } from '../ui/Alert'
+import { ExportAction } from './ExportAction'
 import { ReviewItem } from './ReviewItem'
 
 interface DatasetProps {
@@ -113,5 +114,9 @@ export function SavedReviewDataset(props: DatasetProps) {
   const [open, setOpen] = useState(false)
   return <section className="workspace-saved-reviews" aria-labelledby="saved-reviews-title">
     <ReviewResults key={props.filterQuery} props={props} open={open} onToggle={() => setOpen((value) => !value)} />
+    <div className="saved-review-actions">
+      <ExportAction format="csv" apiBaseUrl={props.apiBaseUrl} targetId={props.targetId}
+        token={props.token} onAccessDenied={props.onAccessDenied} />
+    </div>
   </section>
 }

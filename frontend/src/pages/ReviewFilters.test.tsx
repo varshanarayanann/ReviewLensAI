@@ -146,6 +146,24 @@ it('rejects invalid draft values without applying them', async () => {
   expect(appliedRequests()).toHaveLength(0)
 })
 
+it('can request the unfiltered CSV even when the applied filters match zero reviews', async () => {
+  const endpoint = 'http://api.test/api/targets/cafe/reviews/export.csv'
+  fetchMock.mockImplementation((url, options) => url === endpoint
+    ? Promise.resolve(json({}, 503)) : respond(url, options))
+  show()
+  await screen.findByRole('list', { name: 'Review preview' })
+  setFilter('Minimum rating', '5')
+  setFilter('End publication date', day)
+  apply()
+  expect(await screen.findByText('No reviews match the applied filters.')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Export reviews as CSV' }))
+  expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({
+    headers: { Authorization: `Bearer ${fakeSession().access_token}` },
+  }))
+  await screen.findByRole('alert')
+})
+
 it('filters saved matching reviews while retaining representative evidence and the Q&A request', async () => {
   show()
   const saved = within(await screen.findByRole('list', { name: 'Saved Q&A history' }))

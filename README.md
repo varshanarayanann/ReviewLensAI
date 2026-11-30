@@ -87,6 +87,43 @@ stores passwords. One team member sets up the shared Supabase project:
      `VITE_SUPABASE_ANON_KEY` = the anon or publishable key.
      Never use the service-role or `sb_secret_` key.
 
+## Public demo deployment (S3-020)
+
+Use the same release branch for the Netlify frontend and Render API. The team’s
+Supabase project supplies the database and login sessions.
+
+1. In Netlify, import the GitHub repository and select the release branch. The
+   root [Netlify configuration](netlify.toml) builds the Vite app from
+   `frontend/` and serves React routes such as `/targets/:id` on direct visits.
+   Record the assigned HTTPS site origin for the API and Supabase settings.
+2. In Render, create a Blueprint from that branch and the root
+   [Render configuration](render.yaml). Supply the production Supabase session
+   pooler `DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in the
+   Render dashboard. Set `CORS_ORIGINS` to the exact Netlify HTTPS origin.
+   Configure `APIFY_API_TOKEN` for ingestion. For Q&A, supply the provider's
+   key as `OPENAI_API_KEY`, its HTTPS `LLM_BASE_URL`, and a Responses-compatible
+   `LLM_MODEL` from the same account during the initial Blueprint sync. Use
+   `https://api.openai.com/v1` for OpenAI or the provider's own base URL for
+   a compatible service. Verify that the
+   release database has the migrations through `0010`; apply any outstanding
+   migrations in order using the [migration guide](backend/migrations/README.md).
+3. In Netlify’s build environment set `VITE_API_BASE_URL` to the assigned
+   Render HTTPS origin, and `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   to the public values for the same Supabase project. Trigger a new build so
+   Vite bundles these values. Set Supabase Auth’s Site URL to the production
+   Netlify origin and allow its exact `/login` callback.
+4. From the public URLs, check that the API returns 200 at `/api/health` and
+   `/api/health/db`, and 401 at `/api/me` before login. With a demo account,
+   reopen a saved analysis by its direct URL, ingest and refresh reviews, check
+   the summary and review list, ask a grounded question and an out-of-scope
+   question, reload the saved history, and download both exports. Verify the
+   analysis is inaccessible to a second account. Record the public frontend URL
+   and the deployed revision on #109 after verifying the live workflows.
+
+The service settings follow the hosts’ documented FastAPI and Vite deployment
+conventions. [Render FastAPI guide](https://render.com/docs/deploy-fastapi) ·
+[Netlify Vite guide](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+
 ## Running locally
 
 Use two terminals.
@@ -368,6 +405,34 @@ demand. Closing or reopening the viewer reloads from
 the backend. Failed review requests have safe retry actions. Switching targets or
 accounts unmounts the viewer and aborts pending requests to avoid showing old data.
 
+Choose **Export reviews as CSV** in the same section to download every saved
+review for the active analysis, independently of the applied review filters.
+The authenticated endpoint
+`GET /api/targets/{target_id}/reviews/export.csv` returns UTF-8 CSV with columns
+`id` (ReviewLens review ID), `rating`, and `review_text`, ordered by review ID.
+Rating-only rows have a blank text field. An empty analysis produces a file with
+just the column headers. The export preserves quotation marks, commas and line
+breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
+download. The stored review keeps its original text. CSV filenames use the saved
+analysis name, for example `blue-bottle-mint-plaza-reviews.csv`. Names containing
+only punctuation or symbols use the analysis ID.
+
+Choose **Export analysis as Markdown** in the workspace to download a readable
+report. It includes the saved analysis name, Google Maps source, current review
+count and average rating, and the outcome of the latest ingestion. The report
+lists every saved question and response in chronological order, with its saved
+timestamp, outcome, and review count at answer time. An analysis with no reviews
+or history can still be exported. The authenticated endpoint is
+`GET /api/targets/{target_id}/export.md`. Stored questions and answers appear as literal text
+in the Markdown file. The filename uses the saved analysis name, for example
+`blue-bottle-mint-plaza-analysis.md`. The report records its export time in UTC,
+separately from the time each answer was saved.
+
+S3-030 integration follow-up. Verify and coordinate export support for review
+publication dates in CSV and saved Q&A supporting evidence in Markdown. The
+current CSV and Markdown formats do not include those fields. Matching reviews
+remain available through the workspace and the matching-reviews API.
+
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.
 Missing, deleted, and another user's targets remain inaccessible through the
@@ -466,7 +531,7 @@ never calls the model, and saved exchanges never become AI prompt context.
 
 ### Supporting reviews in Q&A (S3-013)
 
-Apply `backend/migrations/0008_add_question_evidence_review_ids.sql` after `0007`
+Apply `backend/migrations/0009_add_question_evidence_review_ids.sql` after `0008`
 and before deploying this backend. It adds an ordered list of review IDs to the
 saved exchange. Both question endpoints return `evidence` with up to five
 representative reviews for an answered question. The model selects IDs from the
@@ -485,7 +550,7 @@ selection and whether it supports the generated prose still depend on the model.
 
 ### Matching reviews for an answer (S3-014)
 
-Apply `backend/migrations/0009_add_question_matching_review_ids.sql` after `0008`
+Apply `backend/migrations/0010_add_question_matching_review_ids.sql` after `0009`
 and before deploying this backend. Q&A still sends the complete authorized
 context within its existing budget. The model reports the reviews it identifies
 as relevant in a separate list of compact, request-local review numbers. The
@@ -558,8 +623,8 @@ migration or provider call is needed beyond the existing S3-006 schema.
 ## Action Tracker APIs (S3-023 / S3-024)
 
 Varsha's backend portion of the Sprint 3 feature uses the existing `action_items`
-model and migration `0006_create_action_items.sql`. Install migrations through
-0006 before deployment; this API change adds no schema migration or dependency.
+model and migration `0006_create_action_items.sql`. Migration
+`0007_link_action_items_to_reviews.sql` adds the supporting review relationships.
 The tracker UI and review-evidence management belong to separate team stories.
 
 | Method | Endpoint | Result |
@@ -584,7 +649,7 @@ the existing model/migration already use. Responses always return canonical
 filters with `?status=open`, `in_progress`, `done`, or the `resolved` alias.
 
 Responses contain `id`, `target_id`, `title`, `description`, `priority`, `status`,
-`created_at`, and `updated_at` (UTC timestamps). Accepted patches update
+`created_at`, `updated_at` (UTC timestamps), and `supporting_review_ids`. Accepted patches update
 `updated_at` while preserving creation time. An empty owned tracker returns `[]`.
 These response objects can be used directly by the S3-029 interface; action
 generation is manual, with no AI/provider call or review ingestion required.
@@ -599,13 +664,8 @@ lock the parent to coordinate with analysis deletion and concurrent task writes.
 Successful POST/PATCH responses are serialized after flush and returned only after
 commit; retrying POST can create a second task (no idempotency key is implemented).
 
-**S3-025 integration contract:** The review-link model is not on the inspected
-main baseline (`1cd8bf9`). Its `action_item_id` foreign key must reference
-`action_items.id ON DELETE CASCADE`. Deleting an action then removes only its
-evidence relationships, never the underlying reviews. The action API uses a
-target-scoped SQL DELETE, so it does not depend on ORM relationship cascade
-settings. Tests exercise this FK contract using a temporary relationship table
-in SQLite/PostgreSQL; that fixture is not a production model or migration.
-Do not introduce a competing evidence table from this story. Once S3-025 lands,
-run the same deletion workflow against its real model/migration before claiming
-the complete supporting-evidence feature is integrated.
+S3-025 stores supporting review relationships under the target that owns both
+the action item and the review. The composite database keys enforce that scope
+and prevent duplicate links. Deleting either record removes its links and
+preserves the records at the other end of those links. Refresh keeps links to
+retained reviews. Save As starts the copied analysis with no action items.

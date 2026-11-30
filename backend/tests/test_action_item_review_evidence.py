@@ -7,7 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.models import ActionItem, ActionItemReview
 from app.models.ingestion import Review
+from tests.test_google_maps_ingestion import request_collection
+from tests.test_google_maps_ingestion import source as source
 from tests.test_ingestion_submission import source_targets as source_targets
+from tests.test_review_dataset_integration import create_target, review_rows
 from tests.test_target_workflow import database as database
 
 
@@ -87,6 +90,115 @@ def test_evidence_is_many_to_many_persistent_and_duplicate_safe(
     ]
     with Session(database) as db:
         assert db.scalar(select(func.count()).select_from(ActionItemReview)) == 3
+
+
+def test_retrieves_only_linked_full_reviews_in_stable_order(
+    client, database, source_targets, source
+):
+    headers, target_id = source_targets[0]
+    source.collect.return_value = [
+        {"review_text": "Quick service", "rating": 4, "review_date": "2026-11-05"},
+        {"review_text": "", "rating": 2},
+        {"review_text": "Unlinked review", "rating": 3},
+    ]
+    ingestion = request_collection(client, headers, target_id)
+    assert ingestion.status_code == 200
+    assert ingestion.json()["persisted_count"] == 3
+    action = create_action(client, headers, target_id)
+    path = action_path(target_id, action["id"]) + "/reviews"
+
+    empty = client.get(path, headers=headers)
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    saved = review_rows(client, headers, target_id)
+    expected = sorted(
+        (row for row in saved if row["rating"] in {2, 4}), key=lambda row: row["id"]
+    )
+    assert {
+        (row["rating"], row["review_text"], row["review_date"]) for row in expected
+    } == {
+        (2, "", None),
+        (4, "Quick service", "2026-11-05"),
+    }
+    review_ids = [row["id"] for row in reversed(expected)]
+    for _ in range(2):
+        attached = client.post(
+            path, headers=headers, json={"review_ids": [*review_ids, review_ids[0]]}
+        )
+        assert attached.status_code == 200
+        retrieved = client.get(path, headers=headers)
+        assert retrieved.status_code == 200
+        assert retrieved.json() == expected
+
+    removed_id = expected[0]["id"]
+    assert client.delete(f"{path}/{removed_id}", headers=headers).status_code == 204
+    assert client.delete(f"{path}/{removed_id}", headers=headers).status_code == 204
+    assert client.get(path, headers=headers).json() == expected[1:]
+    assert review_rows(client, headers, target_id) == saved
+    actions = client.get(action_path(target_id), headers=headers).json()
+    assert actions == [{**action, "supporting_review_ids": [expected[1]["id"]]}]
+
+
+def test_evidence_operations_reject_inaccessible_targets_and_actions(
+    client, database, source_targets
+):
+    headers, target_id = source_targets[0]
+    other_headers, _ = source_targets[1]
+    other_owned_target = create_target(client, headers, "Other owned analysis")
+    action = create_action(client, headers, target_id)
+    review_id = create_review(client, headers, target_id, "Persisted evidence")
+    path = action_path(target_id, action["id"]) + "/reviews"
+    body = {"review_ids": [review_id]}
+    assert client.post(path, headers=headers, json=body).status_code == 200
+
+    for target, action_id, caller, status in (
+        (target_id, action["id"], other_headers, 404),
+        (other_owned_target, action["id"], headers, 404),
+        (target_id, str(uuid4()), headers, 404),
+        (str(uuid4()), action["id"], headers, 404),
+        (target_id, action["id"], {}, 401),
+    ):
+        denied_path = action_path(target, action_id) + "/reviews"
+        assert client.get(denied_path, headers=caller).status_code == status
+        assert client.post(denied_path, headers=caller, json=body).status_code == status
+        assert (
+            client.delete(f"{denied_path}/{review_id}", headers=caller).status_code
+            == status
+        )
+
+    assert [row["id"] for row in client.get(path, headers=headers).json()] == [
+        review_id
+    ]
+
+
+def test_invalid_evidence_batch_preserves_existing_links(
+    client, database, source_targets
+):
+    headers, target_id = source_targets[0]
+    other_target_id = create_target(client, headers, "Other owned analysis")
+    foreign_id = create_review(client, headers, other_target_id, "Another analysis")
+    existing = create_review(client, headers, target_id, "Existing link")
+    unlinked = create_review(client, headers, target_id, "Still unlinked")
+    action = create_action(client, headers, target_id)
+    path = action_path(target_id, action["id"]) + "/reviews"
+    assert (
+        client.post(path, headers=headers, json={"review_ids": [existing]}).status_code
+        == 200
+    )
+
+    for invalid in (foreign_id, str(uuid4())):
+        rejected = client.post(
+            path, headers=headers, json={"review_ids": [unlinked, invalid, existing]}
+        )
+        assert rejected.status_code == 404
+        assert [row["id"] for row in client.get(path, headers=headers).json()] == [
+            existing
+        ]
+        assert client.delete(f"{path}/{invalid}", headers=headers).status_code == 204
+        assert [row["id"] for row in client.get(path, headers=headers).json()] == [
+            existing
+        ]
 
 
 def test_evidence_cannot_cross_target_and_removal_keeps_review(

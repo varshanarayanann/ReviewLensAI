@@ -669,3 +669,18 @@ the action item and the review. The composite database keys enforce that scope
 and prevent duplicate links. Deleting either record removes its links and
 preserves the records at the other end of those links. Refresh keeps links to
 retained reviews. Save As starts the copied analysis with no action items.
+
+### Action item supporting reviews (S3-027)
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/targets/{target_id}/actions/{action_id}/reviews` | 200 with the linked reviews in review ID order, or `[]` for an owned action without links |
+| POST | `/api/targets/{target_id}/actions/{action_id}/reviews` | 200 with the saved action and its `supporting_review_ids` |
+| DELETE | `/api/targets/{target_id}/actions/{action_id}/reviews/{review_id}` | 204 after removing the link. Retrying an absent link also returns 204 for an owned action. |
+
+GET returns the saved review shape, including text, rating, and nullable
+publication date. POST accepts `{"review_ids": ["<review UUID>"]}` and validates
+every ID against the active analysis before saving any new relationship. Repeated
+IDs produce one link per review. All three methods require authentication and a
+target owned by the caller. The action must belong to that target. Unlinking
+preserves the original review and action.

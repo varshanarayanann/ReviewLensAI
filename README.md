@@ -625,7 +625,6 @@ migration or provider call is needed beyond the existing S3-006 schema.
 Varsha's backend portion of the Sprint 3 feature uses the existing `action_items`
 model and migration `0006_create_action_items.sql`. Migration
 `0007_link_action_items_to_reviews.sql` adds the supporting review relationships.
-The tracker UI and review-evidence management belong to separate team stories.
 
 | Method | Endpoint | Result |
 | --- | --- | --- |
@@ -651,8 +650,8 @@ filters with `?status=open`, `in_progress`, `done`, or the `resolved` alias.
 Responses contain `id`, `target_id`, `title`, `description`, `priority`, `status`,
 `created_at`, `updated_at` (UTC timestamps), and `supporting_review_ids`. Accepted patches update
 `updated_at` while preserving creation time. An empty owned tracker returns `[]`.
-These response objects can be used directly by the S3-029 interface; action
-generation is manual, with no AI/provider call or review ingestion required.
+The S3-029 interface uses these response objects. Users create action items
+directly from the workspace with no AI/provider call or review ingestion required.
 
 Every operation verifies parent ownership from authenticated identity. Mutations
 also match the action ID to the path's target; another owned target cannot be
@@ -684,3 +683,16 @@ every ID against the active analysis before saving any new relationship. Repeate
 IDs produce one link per review. All three methods require authentication and a
 target owned by the caller. The action must belong to that target. Unlinking
 preserves the original review and action.
+
+### Action Tracker in the workspace (S3-029)
+
+Open **Action Tracker** in a saved analysis. Use **Add action item** to enter a
+title, an optional description, and a priority. Use **Edit** on an item to change
+its details or set its status to Open, In Progress, or Resolved. **Filter by
+status** filters the saved list. **Delete** asks for confirmation before removing
+the action item and its evidence links. The underlying reviews stay in the analysis.
+
+An open tracker reloads when you switch analyses. Its requests, list, filters,
+and drafts are scoped to the active analysis and authenticated session. The
+`ActionTracker` component offers a per-item `renderSupportingReviews` slot with
+`targetId` and `actionId` for S3-028.

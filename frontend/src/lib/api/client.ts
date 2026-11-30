@@ -1,3 +1,5 @@
+import { MESSAGES } from '../messages'
+
 export interface HealthResponse {
   status: string
 }
@@ -245,6 +247,85 @@ export class ApiError extends Error {
   }
 }
 
+export type ActionItemStatus = 'open' | 'in_progress' | 'done'
+export type ActionItemPriority = 'low' | 'medium' | 'high'
+
+export interface ActionItemDetails {
+  title: string
+  description: string | null
+  priority: ActionItemPriority
+}
+
+export type ActionItemUpdate = Partial<ActionItemDetails & { status: ActionItemStatus }>
+
+export interface ActionItemResponse extends ActionItemDetails {
+  id: string
+  target_id: string
+  status: ActionItemStatus
+  created_at: string
+  updated_at: string
+  supporting_review_ids: string[]
+}
+
+const actionFieldMessages = {
+  title: MESSAGES.actionTitleInvalid,
+  description: MESSAGES.actionDescriptionInvalid,
+  priority: MESSAGES.actionPriorityInvalid,
+  status: MESSAGES.actionStatusInvalid,
+}
+
+export type ActionItemFieldErrors = Partial<Record<keyof typeof actionFieldMessages, string>>
+
+export class ActionItemValidationError extends ApiError {
+  readonly fields: ActionItemFieldErrors
+
+  constructor(fields: ActionItemFieldErrors) {
+    super(422)
+    this.fields = fields
+  }
+}
+
+function actionItemsPath(targetId: string, actionId?: string) {
+  const path = `/${encodeURIComponent(targetId)}/actions`
+  return actionId === undefined ? path : `${path}/${encodeURIComponent(actionId)}`
+}
+
+export function getActionItems(base: string, targetId: string, token: string, status: ActionItemStatus | '', signal: AbortSignal) {
+  const path = actionItemsPath(targetId)
+  return targetRequest<ActionItemResponse[]>(base, status ? `${path}?status=${status}` : path, token, undefined, signal)
+}
+
+async function saveActionItem(base: string, path: string, token: string, method: 'POST' | 'PATCH', body: ActionItemDetails | ActionItemUpdate, signal: AbortSignal): Promise<ActionItemResponse> {
+  const response = await fetchTarget(base, path, token, method, body, signal)
+  if (response.status === 422) {
+    const validation = await response.json().catch(() => null) as { detail?: { loc?: unknown }[] } | null
+    const fields: ActionItemFieldErrors = {}
+    for (const issue of Array.isArray(validation?.detail) ? validation.detail : []) {
+      const [source, field] = Array.isArray(issue?.loc) ? issue.loc : []
+      if (source === 'body' && typeof field === 'string' && Object.hasOwn(actionFieldMessages, field)) {
+        const name = field as keyof typeof actionFieldMessages
+        fields[name] = actionFieldMessages[name]
+      }
+    }
+    throw new ActionItemValidationError(fields)
+  }
+  if (!response.ok) throw new ApiError(response.status)
+  return response.json() as Promise<ActionItemResponse>
+}
+
+export function createActionItem(base: string, targetId: string, token: string, details: ActionItemDetails, signal: AbortSignal) {
+  return saveActionItem(base, actionItemsPath(targetId), token, 'POST', details, signal)
+}
+
+export function updateActionItem(base: string, targetId: string, token: string, actionId: string, patch: ActionItemUpdate, signal: AbortSignal) {
+  return saveActionItem(base, actionItemsPath(targetId, actionId), token, 'PATCH', patch, signal)
+}
+
+export async function deleteActionItem(base: string, targetId: string, token: string, actionId: string, signal: AbortSignal) {
+  const response = await fetchTarget(base, actionItemsPath(targetId, actionId), token, 'DELETE', undefined, signal)
+  if (!response.ok) throw new ApiError(response.status)
+}
+
 export async function getHealth(apiBaseUrl: string): Promise<HealthResponse> {
   const response = await fetch(`${apiBaseUrl}/api/health`)
   if (!response.ok) {
@@ -266,13 +347,17 @@ export async function getCurrentUser(
   return (await response.json()) as CurrentUserResponse
 }
 
-export async function targetRequest<T>(base: string, path: string, token: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${base}/api/targets${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
+function fetchTarget(base: string, path: string, token: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown, signal?: AbortSignal) {
+  return fetch(`${base}/api/targets${path}`, {
+    method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
+}
+
+export async function targetRequest<T>(base: string, path: string, token: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetchTarget(base, path, token, body === undefined ? 'GET' : 'POST', body, signal)
   if (!response.ok) throw new ApiError(response.status)
   return response.json() as Promise<T>
 }

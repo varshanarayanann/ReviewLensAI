@@ -1,4 +1,13 @@
 export const MESSAGES = {
+  actionItemsLoadFailed: 'Action items could not be loaded. Try again.',
+  actionItemCreateFailed: 'The action item could not be created. Try again.',
+  actionItemUpdateFailed: 'The action item could not be updated. Try again.',
+  actionItemDeleteFailed: 'The action item could not be deleted. Try again.',
+  actionItemUnavailable: 'This action item is no longer available. Choose an item from the current list.',
+  actionTitleInvalid: 'Enter a title of 1–200 characters.',
+  actionDescriptionInvalid: 'Use 10,000 characters or fewer for the description.',
+  actionPriorityInvalid: 'Choose a valid priority.',
+  actionStatusInvalid: 'Choose a valid status.',
   questionHistoryClearFailed: 'Q&A history could not be cleared. Try again.',
   questionHistoryCleared: 'Q&A history cleared. Your analysis target, source, reviews, and ingestion summary are unchanged.',
   questionHistoryClearBusy: 'Wait for the current question to finish before clearing Q&A history.',

@@ -7,6 +7,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.models import ActionItem
+from app.models.ingestion import Review
 from tests.conftest import USER_A_ID
 from tests.test_ingestion_submission import source_targets as source_targets
 from tests.test_ingestion_submission import stored_rows
@@ -279,29 +280,16 @@ def test_delete_cascades_future_evidence_links_without_removing_reviews(
         json={"csv_text": "rating,review_text\n5,Supporting review"},
     )
     review = client.get(f"/api/targets/{target}/reviews", headers=owner).json()[0]
-    # S3-025 is not on main yet. Exercise its agreed FK contract in disposable
-    # test storage only; production must not invent a competing evidence model.
-    with database.begin() as connection:
-        if database.dialect.name == "sqlite":
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
-            key_type = "CHAR(32)"
-            action_id, review_id = UUID(item["id"]).hex, UUID(review["id"]).hex
-        else:
-            key_type = "UUID"
-            action_id, review_id = item["id"], review["id"]
-        connection.exec_driver_sql(
-            f"CREATE TABLE action_item_reviews (action_item_id {key_type} "
-            "REFERENCES action_items(id) ON DELETE CASCADE, "
-            f"review_id {key_type} REFERENCES reviews(id), "
-            "PRIMARY KEY(action_item_id, review_id))"
-        )
-        connection.execute(
-            text("INSERT INTO action_item_reviews VALUES (:action, :review)"),
-            {"action": action_id, "review": review_id},
-        )
+    evidence_path = path(target, item["id"]) + "/reviews"
+    attached = client.post(
+        evidence_path, headers=owner, json={"review_ids": [review["id"]]}
+    )
+    assert attached.status_code == 200
     before = stored_rows(database)
     response = client.delete(path(target, item["id"]), headers=owner)
     assert response.status_code == 204
     assert stored_rows(database) == before
     with database.connect() as connection:
         assert connection.scalar(text("SELECT COUNT(*) FROM action_item_reviews")) == 0
+    with Session(database) as db:
+        assert db.get(Review, UUID(review["id"])) is not None

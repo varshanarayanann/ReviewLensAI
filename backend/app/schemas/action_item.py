@@ -39,6 +39,12 @@ class ActionItemUpdate(BaseModel):
         return self
 
 
+class ActionItemEvidenceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    review_ids: list[UUID] = Field(min_length=1)
+
+
 class ActionItemRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -50,6 +56,7 @@ class ActionItemRead(BaseModel):
     status: ActionStatus
     created_at: datetime
     updated_at: datetime
+    supporting_review_ids: list[UUID] = Field(default_factory=list)
 
     @field_validator("created_at", "updated_at")
     @classmethod

@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from itertools import chain
+from itertools import batched, chain
 from typing import TextIO
 from uuid import UUID
 
@@ -9,12 +9,51 @@ from sqlalchemy.orm import Session
 
 from app.models import AnalysisTarget, QuestionExchange
 from app.models.ingestion import IngestionRun, Review
+from app.qa.service import load_review_evidence
+from app.schemas.question import ReviewEvidence
 
 
 def literal_block(value: str) -> str:
     """Keep stored text literal in Markdown, including HTML and fenced blocks."""
     lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return "\n".join("    " + line for line in lines)
+
+
+def write_exchange(
+    output: TextIO,
+    index: int,
+    exchange: QuestionExchange,
+    sources: dict[str, ReviewEvidence],
+) -> None:
+    timestamp = exchange.created_at
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    outcome = exchange.status.replace("_", " ").capitalize()
+    answer = (
+        literal_block(exchange.answer)
+        if exchange.answer is not None
+        else "No reviews were available when this question was asked."
+    )
+    output.write(
+        f"### Question {index}\n\n{literal_block(exchange.question)}\n\n"
+        f"- Saved: {timestamp.astimezone(UTC).isoformat()}\n"
+        f"- Outcome: {outcome}\n"
+        f"- Reviews at answer time: {exchange.review_count}\n\n"
+        f"**Answer**\n\n{answer}\n\n"
+    )
+    evidence = [
+        sources[review_id]
+        for review_id in dict.fromkeys(exchange.evidence_review_ids)
+        if review_id in sources
+    ]
+    if evidence:
+        output.write("**Supporting reviews**\n\n")
+    for review in evidence:
+        output.write(f"Rating: {review.rating} / 5")
+        if review.review_date is not None:
+            output.write(f" · Published: {review.review_date.isoformat()}")
+        text = review.review_text or "Rating only. No written review."
+        output.write(f"\n\n{literal_block(text)}\n\n")
 
 
 def write_analysis_markdown(
@@ -85,23 +124,19 @@ def write_analysis_markdown(
             output.write("No saved questions or answers.\n")
             return target.name
         exchanges = chain((first_exchange,), (row.QuestionExchange for row in rows))
-        for index, exchange in enumerate(exchanges, 1):
-            timestamp = exchange.created_at
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=UTC)
-            outcome = exchange.status.replace("_", " ").capitalize()
-            output.write(
-                f"### Question {index}\n\n{literal_block(exchange.question)}\n\n"
+        index = 0
+        for batch in batched(exchanges, 128):
+            sources = load_review_evidence(
+                db,
+                owner_id,
+                target_id,
+                (
+                    review_id
+                    for exchange in batch
+                    for review_id in exchange.evidence_review_ids
+                ),
             )
-            output.write(f"- Saved: {timestamp.astimezone(UTC).isoformat()}\n")
-            output.write(
-                f"- Outcome: {outcome}\n"
-                f"- Reviews at answer time: {exchange.review_count}\n\n"
-            )
-            answer = (
-                literal_block(exchange.answer)
-                if exchange.answer is not None
-                else "No reviews were available when this question was asked."
-            )
-            output.write(f"**Answer**\n\n{answer}\n\n")
+            for exchange in batch:
+                index += 1
+                write_exchange(output, index, exchange, sources)
         return target.name

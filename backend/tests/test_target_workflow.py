@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db import get_db, to_sqlalchemy_url
-from app.models import AnalysisTarget, Base
+from app.models import ActionItemReview, AnalysisTarget, Base
 from app.models.ingestion import IngestionRun, Review
 from tests.conftest import USER_A_ID
 
 USER_B_ID = "22222222-2222-4222-8222-222222222222"
+ACTION_ITEM_MIGRATION = "0006_create_action_items.sql"
 ACTION_LINK_MIGRATION = "0007_link_action_items_to_reviews.sql"
 
 
@@ -30,7 +31,7 @@ def database(client, request):
     engine = None
     database_name = "reviewlens_test_" + uuid4().hex
     try:
-        if request.param in {"postgres", "postgres-0007"}:
+        if request.param != "sqlite":
             url = os.environ.get("TEST_POSTGRES_URL")
             if not url:
                 pytest.skip("Set TEST_POSTGRES_URL to a disposable PostgreSQL server")
@@ -44,10 +45,12 @@ def database(client, request):
                 connection.exec_driver_sql(
                     "CREATE TABLE auth.users (id UUID PRIMARY KEY)"
                 )
-                if request.param == "postgres-0007":
-                    apply_postgres_migrations(connection, through=ACTION_LINK_MIGRATION)
-                else:
-                    apply_postgres_migrations(connection)
+                baseline = {
+                    "postgres": "9999",
+                    "postgres-0006": ACTION_ITEM_MIGRATION,
+                    "postgres-0007": ACTION_LINK_MIGRATION,
+                }[request.param]
+                apply_postgres_migrations(connection, through=baseline)
                 connection.execute(users.insert().values(id=UUID(USER_A_ID)))
         else:
             engine = create_engine(
@@ -77,9 +80,23 @@ def database(client, request):
             admin.dispose()
 
 
-@pytest.mark.parametrize("database", ["postgres-0007"], indirect=True)
-def test_upgrade_from_action_link_migration_preserves_persisted_data(database):
+@pytest.mark.parametrize(
+    ("database", "baseline"),
+    [
+        ("postgres-0006", ACTION_ITEM_MIGRATION),
+        ("postgres-0007", ACTION_LINK_MIGRATION),
+    ],
+    indirect=["database"],
+)
+def test_action_tracker_upgrade_preserves_persisted_data(database, baseline):
+    had_links = baseline == ACTION_LINK_MIGRATION
     with database.begin() as connection:
+        assert (
+            connection.exec_driver_sql(
+                "SELECT to_regclass('action_item_reviews') IS NOT NULL"
+            ).scalar_one()
+            is had_links
+        )
         target_id = connection.execute(
             text("""
                 INSERT INTO analysis_targets (owner_id, name, platform, source_url)
@@ -88,7 +105,7 @@ def test_upgrade_from_action_link_migration_preserves_persisted_data(database):
             """),
             {"owner": UUID(USER_A_ID)},
         ).scalar_one()
-        connection.execute(
+        action_id, review_id = connection.execute(
             text("""
                 WITH run AS (
                     INSERT INTO ingestion_runs (id, target_id, state, persisted_count)
@@ -101,11 +118,17 @@ def test_upgrade_from_action_link_migration_preserves_persisted_data(database):
                     INSERT INTO action_items (target_id, title, status)
                     VALUES (:target, 'Improve coffee', 'in_progress') RETURNING id
                 )
-                INSERT INTO action_item_reviews (action_item_id, review_id, target_id)
-                SELECT action.id, review.id, :target FROM action CROSS JOIN review
+                SELECT action.id, review.id FROM action CROSS JOIN review
             """),
             {"target": target_id},
-        )
+        ).one()
+        link = {
+            "action_item_id": action_id,
+            "review_id": review_id,
+            "target_id": target_id,
+        }
+        if had_links:
+            connection.execute(ActionItemReview.__table__.insert(), link)
         connection.execute(
             text("""
                 INSERT INTO question_exchanges
@@ -116,7 +139,9 @@ def test_upgrade_from_action_link_migration_preserves_persisted_data(database):
         )
 
     with database.begin() as connection:
-        apply_postgres_migrations(connection, after=ACTION_LINK_MIGRATION)
+        apply_postgres_migrations(connection, after=baseline)
+        if not had_links:
+            connection.execute(ActionItemReview.__table__.insert(), link)
         rows = connection.exec_driver_sql("""
             SELECT a.title, a.status, r.review_text, r.rating, r.review_date,
                    q.answer, q.evidence_review_ids, q.matching_review_ids

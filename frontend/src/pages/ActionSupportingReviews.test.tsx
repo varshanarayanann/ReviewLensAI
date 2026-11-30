@@ -44,6 +44,8 @@ function show({ reviews = [dated, seating, ratingOnly], links = {}, intercept }:
 } = {}) {
   const fake = createFakeAuth(fakeSession())
   const saved = new Map(Object.entries(links))
+  const actionsByTarget: Record<string, ActionItemResponse[]> = { [cafe.id]: [pickup, hours], [bakery.id]: [signs] }
+  let createdCount = 0
   const fetchMock = vi.fn<Fetcher>(async (url, options) => {
     const intercepted = intercept?.(url, options)
     if (intercepted) return intercepted
@@ -52,7 +54,7 @@ function show({ reviews = [dated, seating, ratingOnly], links = {}, intercept }:
     if (pathname === '/api/targets') return json([cafe, bakery])
     const target = targetId === cafe.id ? cafe : bakery
     const targetReviews = targetId === cafe.id ? reviews : [otherReview]
-    const targetActions = targetId === cafe.id ? [pickup, hours] : [signs]
+    const targetActions = actionsByTarget[targetId]
     if (!resource) return json(target)
     if (resource === 'ingestions' && actionId === 'latest') return json(null)
     if (resource === 'questions') return json([])
@@ -65,9 +67,29 @@ function show({ reviews = [dated, seating, ratingOnly], links = {}, intercept }:
       return json(rows.slice(offset, offset + limit))
     }
     if (resource === 'actions' && !actionId) {
-      return json(targetActions.map((action) => ({ ...action, supporting_review_ids: saved.get(action.id) ?? [] })))
+      if (options?.method === 'POST') {
+        const { title, description, priority } = JSON.parse(String(options.body))
+        const action = { ...pickup, id: `created-${++createdCount}`, target_id: targetId, title, description, priority }
+        targetActions.push(action)
+        return json(action, 201)
+      }
+      const status = searchParams.get('status')
+      const visible = status ? targetActions.filter((item) => item.status === status) : targetActions
+      return json(visible.map((action) => ({ ...action, supporting_review_ids: saved.get(action.id) ?? [] })))
     }
     const action = targetActions.find((item) => item.id === actionId)
+    if (resource === 'actions' && action && !child) {
+      if (options?.method === 'PATCH') {
+        const updated = { ...action, ...JSON.parse(String(options.body)) }
+        actionsByTarget[targetId] = targetActions.map((item) => item.id === actionId ? updated : item)
+        return json({ ...updated, supporting_review_ids: saved.get(action.id) ?? [] })
+      }
+      if (options?.method === 'DELETE') {
+        actionsByTarget[targetId] = targetActions.filter((item) => item.id !== actionId)
+        saved.delete(action.id)
+        return new Response(null, { status: 204 })
+      }
+    }
     if (action && child === 'reviews') {
       const existing = saved.get(action.id) ?? []
       if (options?.method === 'POST') {
@@ -109,6 +131,77 @@ function openPicker(panel: ReturnType<typeof within>) {
   fireEvent.click(panel.getByRole('button', { name: 'Select supporting reviews' }))
   return within(panel.getByRole('form', { name: 'Select saved reviews' }))
 }
+
+it('completes the Action Tracker workflow across a new authenticated session', async () => {
+  const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+  const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close')
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.open = true } },
+    close: { configurable: true, value: function (this: HTMLDialogElement) { this.open = false } },
+  })
+  try {
+    const { fake, fetchMock } = show()
+    const created = { ...pickup, id: 'created-1', title: 'Mark the pickup shelf' }
+    const edited = { ...created, title: 'Label the pickup shelf' }
+    let tracker = await openTracker()
+    fireEvent.click(await tracker.findByRole('button', { name: 'Add action item' }))
+    const form = within(tracker.getByRole('form', { name: 'New action item' }))
+    fireEvent.change(form.getByRole('textbox', { name: 'Title' }), { target: { value: created.title } })
+    fireEvent.click(form.getByRole('button', { name: 'Create action item' }))
+
+    let panel = await viewEvidence(created)
+    await panel.findByText('No supporting reviews linked.')
+    const picker = openPicker(panel)
+    fireEvent.click(await picker.findByRole('checkbox', { name: 'Select review 1' }))
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Select review 2' }))
+    fireEvent.click(picker.getByRole('button', { name: 'Link selected reviews' }))
+    await panel.findByRole('list', { name: 'Linked supporting reviews' })
+
+    fireEvent.click(tracker.getByRole('button', { name: `Edit ${created.title}` }))
+    const edit = within(tracker.getByRole('form', { name: `Edit ${created.title}` }))
+    fireEvent.change(edit.getByRole('textbox', { name: 'Title' }), { target: { value: edited.title } })
+    fireEvent.change(edit.getByLabelText('Status'), { target: { value: 'done' } })
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }))
+    await tracker.findByRole('listitem', { name: edited.title })
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open bakery analysis' }))
+    await screen.findByRole('listitem', { name: signs.title })
+    expect(screen.queryByRole('listitem', { name: edited.title })).not.toBeInTheDocument()
+    const nextSession = { ...fakeSession(), access_token: 'reopened-owner-token' }
+    act(() => fake.emit('SIGNED_IN', nextSession))
+    fireEvent.click(screen.getByRole('link', { name: 'Open cafe analysis' }))
+    tracker = await openTracker()
+    fireEvent.change(tracker.getByLabelText('Filter by status'), { target: { value: 'done' } })
+    panel = await viewEvidence(edited)
+    expect(within(tracker.getByRole('listitem', { name: edited.title })).getByText('Resolved')).toBeInTheDocument()
+    const evidence = within(await panel.findByRole('list', { name: 'Linked supporting reviews' }))
+    expect(evidence.getByText('Nov 5, 2026')).toBeInTheDocument()
+    expect(evidence.getByText(seating.review_text)).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(actionReviews(edited), expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: `Bearer ${nextSession.access_token}` }),
+    }))
+
+    fireEvent.click(evidence.getByRole('button', { name: 'Unlink review 1' }))
+    await panel.findByText('Review unlinked.')
+    const remaining = within(await panel.findByRole('list', { name: 'Linked supporting reviews' }))
+    expect(remaining.getAllByRole('listitem')).toHaveLength(1)
+    expect(remaining.getByText(seating.review_text)).toBeInTheDocument()
+    fireEvent.click(tracker.getByRole('button', { name: `Delete ${edited.title}` }))
+    const dialog = within(tracker.getByRole('dialog', { name: `Delete “${edited.title}”?` }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete action item' }))
+    expect(await tracker.findByText('No action items match this status.')).toBeInTheDocument()
+    expect(tracker.queryByRole('listitem', { name: edited.title })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'View saved reviews' }))
+    const reviews = within(await screen.findByRole('list', { name: 'Saved reviews' }))
+    expect(reviews.getByText('Nov 5, 2026')).toBeInTheDocument()
+    expect(reviews.getByText(seating.review_text)).toBeInTheDocument()
+  } finally {
+    if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    if (close) Object.defineProperty(HTMLDialogElement.prototype, 'close', close)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  }
+})
 
 it('selects and links reviews across pages and excludes already linked IDs', async () => {
   const { fetchMock } = show({ reviews: manyReviews, links: { [pickup.id]: [dated.id] } })

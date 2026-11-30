@@ -45,7 +45,7 @@ it.each([
     label: exportLabel, pendingLabel: 'Exporting reviews…', path: 'reviews/export.csv',
     filename: 'café-reviews.csv', disposition: "attachment; filename=\"analysis-reviews.csv\"; filename*=UTF-8''caf%C3%A9-reviews.csv",
     mime: 'text/csv', failure: MESSAGES.reviewExportFailed,
-    contents: 'id,rating,review_text\r\nreview-a,5,Walking paths\r\n',
+    contents: 'id,rating,review_text,review_date\r\nreview-a,5,Walking paths,2026-11-05\r\n',
   },
   {
     label: 'Export analysis as Markdown', pendingLabel: 'Exporting analysis…', path: 'export.md',

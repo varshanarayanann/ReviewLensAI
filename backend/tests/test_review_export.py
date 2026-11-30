@@ -1,4 +1,5 @@
 import csv
+from datetime import date
 from io import StringIO
 from urllib.parse import unquote
 from uuid import UUID, uuid4
@@ -36,7 +37,7 @@ def test_export_reads_the_complete_current_dataset(client, database, source_targ
     path = f"/api/targets/{target}/reviews/export.csv"
     empty = client.get(path, headers=owner)
     assert empty.status_code == 200
-    assert empty.content == b"id,rating,review_text\r\n"
+    assert empty.content == b"id,rating,review_text,review_date\r\n"
 
     texts = ['Café, "great"!\r\nNext line', "", "=1+1", "  @value", "\ttext"]
     # Exceed both a browser page and the in-memory CSV spool.
@@ -47,6 +48,7 @@ def test_export_reads_the_complete_current_dataset(client, database, source_targ
             id=uuid4(),
             rating=i % 5 + 1,
             review_text=text,
+            review_date=date(2026, 11, 5) if i == 0 else None,
             target_id=UUID(target),
             run_id=run_id,
         )
@@ -86,16 +88,18 @@ def test_export_reads_the_complete_current_dataset(client, database, source_targ
     )
     assert "no-store" in response.headers["cache-control"]
     reader = csv.DictReader(StringIO(response.text, newline=""))
-    assert reader.fieldnames == ["id", "rating", "review_text"]
+    assert reader.fieldnames == ["id", "rating", "review_text", "review_date"]
     expected = {
         str(row["id"]): (
             str(row["rating"]),
             ("'" if i in (2, 3, 4) else "") + row["review_text"],
+            str(row["review_date"]) if row["review_date"] else "",
         )
         for i, row in enumerate(records)
     }
     assert [
-        (row["id"], (row["rating"], row["review_text"])) for row in reader
+        (row["id"], (row["rating"], row["review_text"], row["review_date"]))
+        for row in reader
     ] == sorted(expected.items())
 
 

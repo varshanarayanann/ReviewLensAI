@@ -120,6 +120,10 @@ Supabase project supplies the database and login sessions.
    analysis is inaccessible to a second account. Record the public frontend URL
    and the deployed revision on #109 after verifying the live workflows.
 
+For the Action Tracker release, follow the [S3-030 migration and verification
+runbook](docs/action-tracker-release.md). It covers the schema checks, same-revision
+deployment, two-account workflow, and existing-feature smoke checks.
+
 The service settings follow the hosts’ documented FastAPI and Vite deployment
 conventions. [Render FastAPI guide](https://render.com/docs/deploy-fastapi) ·
 [Netlify Vite guide](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
@@ -409,7 +413,8 @@ Choose **Export reviews as CSV** in the same section to download every saved
 review for the active analysis, independently of the applied review filters.
 The authenticated endpoint
 `GET /api/targets/{target_id}/reviews/export.csv` returns UTF-8 CSV with columns
-`id` (ReviewLens review ID), `rating`, and `review_text`, ordered by review ID.
+`id` (ReviewLens review ID), `rating`, `review_text`, and `review_date`, ordered
+by review ID. Publication dates use `YYYY-MM-DD` and are blank when unavailable.
 Rating-only rows have a blank text field. An empty analysis produces a file with
 just the column headers. The export preserves quotation marks, commas and line
 breaks. It prefixes spreadsheet formula-like text with an apostrophe in the
@@ -423,15 +428,16 @@ count and average rating, and the outcome of the latest ingestion. The report
 lists every saved question and response in chronological order, with its saved
 timestamp, outcome, and review count at answer time. An analysis with no reviews
 or history can still be exported. The authenticated endpoint is
-`GET /api/targets/{target_id}/export.md`. Stored questions and answers appear as literal text
-in the Markdown file. The filename uses the saved analysis name, for example
+`GET /api/targets/{target_id}/export.md`. It includes each exchange's available
+representative supporting reviews in citation order, with saved text, rating,
+and publication date when present. Questions, answers, and review text appear
+as literal text. The filename uses the saved analysis name, for example
 `blue-bottle-mint-plaza-analysis.md`. The report records its export time in UTC,
 separately from the time each answer was saved.
 
-S3-030 integration follow-up. Verify and coordinate export support for review
-publication dates in CSV and saved Q&A supporting evidence in Markdown. The
-current CSV and Markdown formats do not include those fields. Matching reviews
-remain available through the workspace and the matching-reviews API.
+Matching reviews remain available through the workspace and the matching-reviews
+API. The Markdown export uses the representative evidence persisted with the Q&A
+exchange.
 
 The latest ingestion can be failed while earlier persisted reviews and their
 summary remain available. An empty target displays explicit ingestion guidance.

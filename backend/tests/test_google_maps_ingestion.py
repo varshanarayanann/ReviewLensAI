@@ -128,3 +128,58 @@ def test_missing_configuration_does_not_create_an_attempt(
     source.collect.assert_not_called()
     with Session(database) as db:
         assert db.scalars(select(IngestionRun)).all() == []
+
+
+def test_refresh_skips_reviews_already_saved_for_the_target(
+    client, database, source_targets, source
+):
+    headers, target = source_targets[0]
+    source.collect.return_value = [
+        {
+            "review_text": "Good coffee",
+            "rating": 5,
+            "source_review_id": "maps-1",
+        },
+        {"review_text": "Slow service", "rating": 3},
+    ]
+    first = request_collection(client, headers, target).json()
+    assert (first["state"], first["persisted_count"]) == ("succeeded", 2)
+
+    # Same source IDs / text with publication dates filled in must not duplicate.
+    source.collect.return_value = [
+        {
+            "review_text": "Good coffee",
+            "rating": 5,
+            "source_review_id": "maps-1",
+            "review_date": "2026-11-01",
+        },
+        {"review_text": "Slow service", "rating": 3, "review_date": "2026-10-01"},
+        {"review_text": "New patio seating", "rating": 4, "source_review_id": "maps-3"},
+    ]
+    refresh = request_collection(client, headers, target).json()
+    assert (
+        refresh["state"],
+        refresh["persisted_count"],
+        refresh["rejected_count"],
+    ) == (
+        "succeeded",
+        1,
+        0,
+    )
+
+    again = request_collection(client, headers, target).json()
+    assert again["state"] == "succeeded"
+    assert again["persisted_count"] == 0
+    assert again["message"] == "No new reviews to add; existing dataset unchanged."
+    with Session(database) as db:
+        reviews = db.scalars(
+            select(Review).where(Review.target_id == UUID(target))
+        ).all()
+        assert sorted(
+            (row.rating, row.review_text, row.source_review_id) for row in reviews
+        ) == [
+            (3, "Slow service", None),
+            (4, "New patio seating", "maps-3"),
+            (5, "Good coffee", "maps-1"),
+        ]
+        assert len(db.scalars(select(IngestionRun)).all()) == 3

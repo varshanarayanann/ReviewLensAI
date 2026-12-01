@@ -15,9 +15,19 @@ def test_success_reports_persisted_and_rejected_counts():
     assert run.message == "Imported 3 reviews; rejected 0 records."
 
 
+def test_success_with_no_new_reviews_reports_unchanged_dataset():
+    run = result(state="succeeded", persisted_count=0, rejected_count=0)
+    assert run.message == "No new reviews to add; existing dataset unchanged."
+
+
 def test_partial_reports_persisted_and_rejected_counts():
     run = result(state="partial", persisted_count=2, rejected_count=1)
     assert run.message == "Imported 2 reviews; rejected 1 record."
+
+
+def test_partial_with_only_rejects_after_duplicates_is_allowed():
+    run = result(state="partial", persisted_count=0, rejected_count=2)
+    assert run.message == "Imported 0 reviews; rejected 2 records."
 
 
 def test_fully_rejected_batch_has_safe_message():
@@ -40,13 +50,12 @@ def test_failure_has_safe_message_without_diagnostics():
 @pytest.mark.parametrize(
     "state,count,rejected_count",
     [
-        ("succeeded", 0, 0),
         ("failed", 2, 0),
         ("processing", 1, 0),
         ("succeeded", -1, 0),
         ("succeeded", 1, 1),
         ("partial", 1, 0),
-        ("partial", 0, 1),
+        ("partial", 0, 0),
         ("failed", 1, 1),
         ("processing", 0, 1),
     ],

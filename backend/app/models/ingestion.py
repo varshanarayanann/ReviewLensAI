@@ -66,6 +66,7 @@ class Review(Base):
     review_text: Mapped[str] = mapped_column(Text)
     rating: Mapped[int] = mapped_column(Integer)
     review_date: Mapped[date | None] = mapped_column(Date)
+    source_review_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class ActionItemReview(Base):

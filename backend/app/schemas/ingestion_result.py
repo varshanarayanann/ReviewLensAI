@@ -35,10 +35,13 @@ class IngestionResult(BaseModel):
             if self.persisted_count:
                 raise ValueError("Failed runs cannot report persisted reviews.")
         elif self.state == IngestionState.SUCCEEDED:
-            if not self.persisted_count or self.rejected_count:
-                raise ValueError("Successful runs require persisted reviews only.")
-        elif not self.persisted_count or not self.rejected_count:
-            raise ValueError("Partial runs require persisted and rejected reviews.")
+            # persisted_count may be 0 when a refresh finds only duplicates.
+            if self.rejected_count:
+                raise ValueError("Successful runs cannot report rejected records.")
+        elif self.state == IngestionState.PARTIAL:
+            # persisted_count may be 0 when accepted rows were already saved.
+            if not self.rejected_count:
+                raise ValueError("Partial runs require rejected records.")
         return self
 
     @computed_field
@@ -54,6 +57,8 @@ class IngestionResult(BaseModel):
                 f"{'record' if self.rejected_count == 1 else 'records'}. "
                 "Check the review text and ratings."
             )
+        if self.state == IngestionState.SUCCEEDED and not self.persisted_count:
+            return "No new reviews to add; existing dataset unchanged."
         return (
             f"Imported {self.persisted_count} "
             f"{'review' if self.persisted_count == 1 else 'reviews'}; "

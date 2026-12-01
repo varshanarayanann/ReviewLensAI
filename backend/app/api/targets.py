@@ -508,10 +508,11 @@ def persist_ingestion(
             keys = identity_keys(
                 review.review_text, review.rating, review.review_date, source_review_id
             )
+            # Only skip against reviews already saved for this target. Identical
+            # rows in the same import batch remain distinct records.
             if keys & existing_keys:
                 skipped_duplicates += 1
                 continue
-            existing_keys.update(keys)
             rows.append(
                 Review(
                     target_id=target.id,

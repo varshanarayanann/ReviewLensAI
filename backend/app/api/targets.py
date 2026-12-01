@@ -128,6 +128,7 @@ def copy_target(
                         review_text=review.review_text,
                         rating=review.rating,
                         review_date=review.review_date,
+                        source_review_id=review.source_review_id,
                     )
                 )
 
@@ -415,6 +416,50 @@ def ingest(
     return persist_ingestion(db, target, lambda: records, csv_ratings=True)
 
 
+def source_review_id_of(metadata: Mapping[str, object]) -> str | None:
+    value = metadata.get("source_review_id")
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return None
+
+
+def identity_keys(
+    review_text: str,
+    rating: int,
+    review_date: object,
+    source_review_id: str | None,
+) -> set[tuple[object, ...]]:
+    """Keys used to recognize a review already saved for this analysis."""
+    keys: set[tuple[object, ...]] = set()
+    if source_review_id:
+        keys.add(("source", source_review_id))
+    if review_text:
+        # Ignore publication-day drift across refreshes for written reviews.
+        keys.add(("text", review_text, rating))
+    else:
+        keys.add(("rating_only", rating, review_date))
+    return keys
+
+
+def existing_review_keys(db: Session, target_id: UUID) -> set[tuple[object, ...]]:
+    keys: set[tuple[object, ...]] = set()
+    for row in db.execute(
+        select(
+            Review.review_text,
+            Review.rating,
+            Review.review_date,
+            Review.source_review_id,
+        ).where(Review.target_id == target_id)
+    ):
+        keys.update(
+            identity_keys(
+                row.review_text, row.rating, row.review_date, row.source_review_id
+            )
+        )
+    return keys
+
+
 def persist_ingestion(
     db: Session,
     target: AnalysisTarget,
@@ -455,21 +500,49 @@ def persist_ingestion(
         normalized = normalize_reviews(
             route_records, allow_rating_only=allow_rating_only
         )
-        rows = [
-            Review(
-                target_id=target.id,
-                run_id=run_id,
-                review_text=review.review_text,
-                rating=review.rating,
-                review_date=review.review_date,
+        existing_keys = existing_review_keys(db, target.id)
+        rows: list[Review] = []
+        skipped_duplicates = 0
+        for review in normalized.reviews:
+            source_review_id = source_review_id_of(review.source_metadata)
+            keys = identity_keys(
+                review.review_text, review.rating, review.review_date, source_review_id
             )
-            for review in normalized.reviews
-        ]
+            if keys & existing_keys:
+                skipped_duplicates += 1
+                continue
+            existing_keys.update(keys)
+            rows.append(
+                Review(
+                    target_id=target.id,
+                    run_id=run_id,
+                    review_text=review.review_text,
+                    rating=review.rating,
+                    review_date=review.review_date,
+                    source_review_id=source_review_id,
+                )
+            )
         if rows:
             db.add_all(rows)
-        run.state = (
-            "failed" if not rows else "partial" if normalized.rejected else "succeeded"
+        logger.info(
+            "Ingestion %s target %s: accepted=%s new=%s skipped_duplicates=%s rejected=%s",
+            run_id,
+            target.id,
+            len(normalized.reviews),
+            len(rows),
+            skipped_duplicates,
+            len(normalized.rejected),
         )
+        if not normalized.reviews:
+            run.state = "failed"
+        elif normalized.rejected and rows:
+            run.state = "partial"
+        elif normalized.rejected and not rows:
+            # Source had rejects and every accepted row was already saved.
+            run.state = "partial"
+        else:
+            # New rows, or a refresh that only found duplicates.
+            run.state = "succeeded"
         run.persisted_count = len(rows)
         run.rejected_count = len(normalized.rejected)
         db.commit()

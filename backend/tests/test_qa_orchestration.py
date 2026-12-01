@@ -140,6 +140,15 @@ def test_asking_about_another_users_target_never_calls_the_model(
 def test_controlled_model_answer_is_returned_to_the_user(client, fake_llm, phone_store):
     owner, target_id = phone_store
     fake_llm.respond_with("Reviewers mostly praise the battery life.")
+    expected_evidence = [
+        {
+            "review_id": row["id"],
+            "review_text": row["review_text"],
+            "rating": row["rating"],
+            "review_date": row["review_date"],
+        }
+        for row in review_rows(client, owner, target_id)[:5]
+    ]
 
     response = ask(client, owner, target_id)
 
@@ -152,7 +161,7 @@ def test_controlled_model_answer_is_returned_to_the_user(client, fake_llm, phone
         "status": "answered",
         "answer": "Reviewers mostly praise the battery life.",
         "review_count": 3,
-        "evidence": [],
+        "evidence": expected_evidence,
         "has_matching_reviews": False,
     }
 

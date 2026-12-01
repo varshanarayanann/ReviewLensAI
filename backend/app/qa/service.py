@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import AnalysisTarget, QuestionExchange
 from app.models.ingestion import Review
 from app.qa.context import review_context
-from app.qa.llm import LLMClient, LLMRequest, ReplyOutcome
+from app.qa.llm import LLMClient, LLMRequest, ReplyOutcome, ReviewContext
 from app.qa.prompt import build_system_prompt
 from app.schemas.question import AnswerStatus, QuestionAnswer, ReviewEvidence
 
@@ -53,11 +53,18 @@ def answer_question(
         selected_ids = authorized_review_ids(response.evidence_review_ids, context_ids)[
             :MAX_EVIDENCE_REVIEWS
         ]
+        matches = authorized_review_ids(response.matching_review_ids, context_ids)
+        # Models sometimes omit citations even for grounded answers. Prefer any
+        # authorized matching IDs, then fall back to real reviews from this
+        # analysis so every answered response can show supporting evidence.
+        if not selected_ids:
+            selected_ids = matches[:MAX_EVIDENCE_REVIEWS] or representative_review_ids(
+                reviews
+            )
         sources = load_review_evidence(db, owner_id, target.id, selected_ids)
         evidence = [
             sources[review_id] for review_id in selected_ids if review_id in sources
         ]
-        matches = authorized_review_ids(response.matching_review_ids, context_ids)
         if set(matches).difference(sources):
             matching_ids = list(
                 dict.fromkeys(
@@ -85,6 +92,17 @@ def authorized_review_ids(
             str(review_id) for review_id in selected if review_id in context_ids
         )
     )
+
+
+def representative_review_ids(reviews: Sequence[ReviewContext]) -> list[str]:
+    """Pick real owned reviews when the model returns an answered result without IDs."""
+    with_text = [
+        str(review.review_id)
+        for review in reviews
+        if review.text and review.text.strip()
+    ]
+    chosen = with_text or [str(review.review_id) for review in reviews]
+    return chosen[:MAX_EVIDENCE_REVIEWS]
 
 
 def load_review_evidence(

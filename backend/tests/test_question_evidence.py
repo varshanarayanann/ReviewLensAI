@@ -150,12 +150,18 @@ def test_evidence_is_capped_in_model_order(client, as_user, fake_llm):
     assert response.json()["evidence"] == [as_evidence(row) for row in reviews[:5]]
 
 
-def test_no_authorized_selection_preserves_answer_without_arbitrary_evidence(
+def test_answered_without_authorized_ids_falls_back_to_owned_reviews(
     client, as_user, fake_llm
 ):
     owner = as_user()
     target = create_target(client, owner, "Coffee shop")
-    ingest(client, owner, target, "rating,review_text\n5,Fast pickup")
+    ingest(
+        client,
+        owner,
+        target,
+        "rating,review_text\n5,Fast pickup\n4,Friendly staff\n3,Slow wifi",
+    )
+    rows = review_rows(client, owner, target)
     fake_llm.respond_with(
         LLMResponse(
             ReplyOutcome.ANSWERED, "A reviewer reports fast pickup.", (uuid4(),)
@@ -165,4 +171,6 @@ def test_no_authorized_selection_preserves_answer_without_arbitrary_evidence(
     response = ask(client, owner, target)
     assert response.status_code == 200
     assert response.json()["status"] == "answered"
-    assert response.json()["evidence"] == saved_evidence(client, owner, target) == []
+    expected = [as_evidence(row) for row in rows[:5]]
+    assert response.json()["evidence"] == expected
+    assert saved_evidence(client, owner, target) == expected

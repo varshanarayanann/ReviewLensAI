@@ -60,6 +60,13 @@ async function historyList() {
   return screen.findByRole('list', { name: 'Saved Q&A history' })
 }
 
+function showReviews(
+  scope: { getAllByRole: typeof screen.getAllByRole } = screen,
+  index = 0,
+) {
+  fireEvent.click(scope.getAllByRole('button', { name: 'Show reviews' })[index])
+}
+
 const matchingRows = Array.from({ length: 21 }, (_, index) => ({
   review_id: `source-${index}`, review_text: `Battery feedback ${index + 1}.`,
   rating: index === 20 ? 4 : 5, review_date: index === 20 ? '2026-11-01' : null,
@@ -114,6 +121,8 @@ it('restores the matching browser for saved answers and safely retries a failed 
     : standardFetch(url, options))
   show()
   const saved = within(await historyList())
+  showReviews(saved)
+  showReviews(saved)
   expect(saved.getByText(emptyMatches)).toBeInTheDocument()
   fireEvent.click(saved.getByRole('button', { name: 'View matching reviews' }))
   expect(await saved.findByText('Matching reviews could not be loaded.')).toBeInTheDocument()
@@ -127,6 +136,7 @@ it.each([404, 401])('handles a matching endpoint returning %s', async (status) =
   fetchMock.mockImplementation((url, options) => url.includes('/matching-reviews?')
     ? Promise.resolve(json({}, status)) : standardFetch(url, options))
   show()
+  showReviews(within(await historyList()))
   fireEvent.click(await screen.findByRole('button', { name: 'View matching reviews' }))
   if (status === 404) {
     expect(await screen.findByText(emptyMatches)).toBeInTheDocument()
@@ -142,6 +152,7 @@ it.each(['target', 'account'])('aborts and ignores a matching review request aft
   const pending = new Promise<Response>((resolve) => { complete = resolve })
   fetchMock.mockImplementation((url, options) => url.includes('/matching-reviews?') ? pending : standardFetch(url, options))
   const { fake } = show()
+  showReviews(within(await historyList()))
   fireEvent.click(await screen.findByRole('button', { name: 'View matching reviews' }))
   expect(await screen.findByText('Loading matching reviews…')).toBeInTheDocument()
   if (context === 'target') {
@@ -199,12 +210,15 @@ it('restores source reviews alongside saved answers and handles older exchanges'
   show()
 
   const list = await historyList()
-  const sources = within(list).getByRole('list', { name: 'Supporting reviews' })
+  const saved = within(list)
+  showReviews(saved, 0)
+  const sources = saved.getByRole('list', { name: 'Supporting reviews' })
   expect(within(sources).getByText('Charge lasted all weekend.')).toBeInTheDocument()
   expect(within(sources).getByText('Oct 30, 2026')).toBeInTheDocument()
   expect(within(sources).getByText(MESSAGES.ratingOnlyReview)).toBeInTheDocument()
-  expect(within(list).getByText(second.answer!)).toBeInTheDocument()
-  expect(within(list).getByText('No supporting reviews are available for this answer.')).toBeInTheDocument()
+  expect(saved.getByText(second.answer!)).toBeInTheDocument()
+  showReviews(saved, 0)
+  expect(saved.getByText('No supporting reviews are available for this answer.')).toBeInTheDocument()
   expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })
 

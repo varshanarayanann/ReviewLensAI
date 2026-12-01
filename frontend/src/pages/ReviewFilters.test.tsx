@@ -167,6 +167,7 @@ it('can request the unfiltered CSV even when the applied filters match zero revi
 it('filters saved matching reviews while retaining representative evidence and the Q&A request', async () => {
   show()
   const saved = within(await screen.findByRole('list', { name: 'Saved Q&A history' }))
+  fireEvent.click(saved.getByRole('button', { name: 'Show reviews' }))
   fireEvent.click(saved.getByRole('button', { name: 'View matching reviews' }))
   expect(within(await saved.findByRole('list', { name: 'Matching reviews' })).getAllByRole('listitem')).toHaveLength(3)
   setFilter('Minimum rating', '4')

@@ -30,8 +30,19 @@ def parse_model_reply(
             if isinstance(value, str):
                 try:
                     evidence_ids.append(UUID(value))
-                except ValueError:
                     continue
+                except ValueError:
+                    # Some models cite review_number as a string instead of a UUID.
+                    if value.isdigit():
+                        value = int(value)
+                    else:
+                        continue
+            if (
+                type(value) is int
+                and 1 <= value <= len(numbered_review_ids)
+                and numbered_review_ids
+            ):
+                evidence_ids.append(numbered_review_ids[value - 1])
     matched_ids: tuple[UUID, ...] = ()
     numbers = data.get("matching_review_numbers")
     if outcome is ReplyOutcome.ANSWERED and isinstance(numbers, list):
@@ -40,4 +51,8 @@ def parse_model_reply(
             for number in numbers
             if type(number) is int and 1 <= number <= len(numbered_review_ids)
         )
-    return LLMResponse(outcome, answer, tuple(evidence_ids), matched_ids)
+    # Prefer explicit evidence IDs; if the model only returned matching numbers,
+    # reuse those as representative sources so the UI still shows evidence.
+    if not evidence_ids and matched_ids:
+        evidence_ids = list(matched_ids[:5])
+    return LLMResponse(outcome, answer, tuple(dict.fromkeys(evidence_ids)), matched_ids)

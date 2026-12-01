@@ -31,7 +31,7 @@ it('shows the name, platform, source, and workspace link from the owned target r
   expect(link).toHaveAttribute('href', '/targets/target-a')
   expect(link).toHaveTextContent('Google Maps')
   expect(link).toHaveTextContent(target.source_url)
-  expect(screen.getAllByRole('link', { name: 'New target' })[0]).toHaveAttribute('href', '/targets/new')
+  expect(screen.getByRole('link', { name: 'New target' })).toHaveAttribute('href', '/targets/new')
   expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/targets', {
     headers: { Authorization: 'Bearer test-access-token' },
   })
@@ -52,7 +52,7 @@ it('shows an actionable empty state', async () => {
   showDashboard()
   expect(await screen.findByRole('heading', { name: MESSAGES.noTargets })).toBeInTheDocument()
   expect(screen.getByText(MESSAGES.addTarget)).toBeInTheDocument()
-  expect(screen.getAllByRole('link', { name: 'New target' }).length).toBeGreaterThan(0)
+  expect(screen.getByRole('link', { name: 'New target' })).toHaveAttribute('href', '/targets/new')
 })
 
 it('shows loading while the list request is pending', async () => {

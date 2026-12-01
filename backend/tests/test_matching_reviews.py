@@ -144,9 +144,13 @@ def test_matching_review_references_are_scoped_at_save_and_at_read(
     assert matches(client, other_owner, target, question).status_code == 404
     assert matches(client, None, target, question).status_code == 401
     other_answer = ask(client, other_owner, other_target).json()
+    # Unauthorized foreign evidence IDs fall back to this target's owned review.
+    assert other_answer["evidence"] == [
+        as_evidence(review_rows(client, other_owner, other_target)[0])
+    ]
     assert (
         matches(client, other_owner, other_target, other_answer["id"]).json()["total"]
-        == 1
+        == 0
     )
     assert matches(client, owner, target, question, limit=101).status_code == 422
 

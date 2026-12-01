@@ -158,12 +158,12 @@ function Workspace({ apiBaseUrl, targetId, token, trackerOpen, toggleTracker }: 
                 : MESSAGES.questionReviewCheckFailed
           }</p>}
       </section>}
-      {state.kind === 'ready' && <QuestionHistory key={`${attempt}:${historyVersion}`}
-        apiBaseUrl={apiBaseUrl} targetId={targetId} targetName={state.target.name}
-        token={token} filterQuery={filterQuery} onAccessDenied={handleAccessDenied} />}
       {state.kind === 'ready' && <ClearQuestionHistoryAction apiBaseUrl={apiBaseUrl}
         targetId={targetId} targetName={state.target.name} token={token} disabled={questionBusy}
         onAccessDenied={handleAccessDenied} onCleared={historyCleared} onPendingChange={setClearingHistory} />}
+      {state.kind === 'ready' && <QuestionHistory key={`${attempt}:${historyVersion}`}
+        apiBaseUrl={apiBaseUrl} targetId={targetId} targetName={state.target.name}
+        token={token} filterQuery={filterQuery} onAccessDenied={handleAccessDenied} />}
       <section className="workspace-ingestion" aria-live="polite">
         <h2>Ingest reviews</h2>
         <p className="muted">{MESSAGES.ingestionSource}</p>

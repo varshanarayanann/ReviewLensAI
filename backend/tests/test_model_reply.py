@@ -112,3 +112,37 @@ def test_missing_or_malformed_matching_list_preserves_answer():
         )
         assert reply.text == "Answer."
         assert reply.matching_review_ids == ()
+
+
+def test_evidence_review_numbers_resolve_when_uuids_are_omitted():
+    ids = (uuid4(), uuid4(), uuid4())
+    reply = parse_model_reply(
+        json.dumps(
+            {
+                "outcome": "answered",
+                "answer": "Answer.",
+                "evidence_review_ids": [2, "3", "not-a-number", 99],
+                "matching_review_numbers": [1],
+            }
+        ),
+        ids,
+    )
+    assert reply.evidence_review_ids == (ids[1], ids[2])
+    assert reply.matching_review_ids == (ids[0],)
+
+
+def test_matching_numbers_fill_empty_evidence_list():
+    ids = (uuid4(), uuid4(), uuid4())
+    reply = parse_model_reply(
+        json.dumps(
+            {
+                "outcome": "answered",
+                "answer": "Answer.",
+                "evidence_review_ids": [],
+                "matching_review_numbers": [3, 1, 2, 3],
+            }
+        ),
+        ids,
+    )
+    assert reply.evidence_review_ids == (ids[2], ids[0], ids[1])
+    assert reply.matching_review_ids == (ids[2], ids[0], ids[1], ids[2])

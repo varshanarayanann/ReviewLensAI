@@ -1,4 +1,3 @@
-import { Link } from 'react-router'
 import { useEffect, useState } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { Alert } from '../components/ui/Alert'
@@ -66,8 +65,7 @@ export default function DashboardPage({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { session } = useAuth()
   return (
     <AppShell apiBaseUrl={apiBaseUrl}>
-      <PageHeader title="Dashboard" description="Your analysis targets"
-        action={<Link className="button button--primary button-link" to="/targets/new">New target</Link>} />
+      <PageHeader title="Dashboard" description="Your analysis targets" />
       {session && <TargetList key={`${apiBaseUrl}:${session.user.id}:${session.access_token}`}
         apiBaseUrl={apiBaseUrl} accessToken={session.access_token} />}
     </AppShell>

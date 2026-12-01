@@ -525,7 +525,8 @@ def persist_ingestion(
         if rows:
             db.add_all(rows)
         logger.info(
-            "Ingestion %s target %s: accepted=%s new=%s skipped_duplicates=%s rejected=%s",
+            "Ingestion %s target %s: accepted=%s new=%s "
+            "skipped_duplicates=%s rejected=%s",
             run_id,
             target.id,
             len(normalized.reviews),
